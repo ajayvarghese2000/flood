@@ -21,6 +21,7 @@ const TorrentListColumns = {
   message: 'torrents.properties.tracker.message',
   trackerURIs: 'torrents.properties.trackers',
   dateActive: 'torrents.properties.date.active',
+  autoRemovePlusStatus: 'torrents.properties.autoremoveplus.status',
 } as const;
 
 export default TorrentListColumns;

@@ -40,6 +40,8 @@ class SettingStore {
   handleSettingsFetchSuccess(settings: Partial<FloodSettings>): void {
     this.fetchStatus.floodSettingsFetched = true;
     Object.assign(this.floodSettings, settings);
+    // Supply the new column width for settings saved before AutoRemovePlus support.
+    this.floodSettings.torrentListColumnWidths.autoRemovePlusStatus ??= 150;
   }
 
   saveFloodSettings(settings: Partial<FloodSettings>) {

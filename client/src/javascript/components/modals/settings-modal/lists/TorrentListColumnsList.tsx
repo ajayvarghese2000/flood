@@ -3,6 +3,7 @@ import {Trans} from '@lingui/react';
 
 import {Checkbox} from '@client/ui';
 import {Error} from '@client/ui/icons';
+import {useClientExtensions} from '@client/actions/DelugeActions';
 import SettingStore from '@client/stores/SettingStore';
 import TorrentListColumns from '@client/constants/TorrentListColumns';
 
@@ -22,6 +23,8 @@ const TorrentListColumnsList: FC<TorrentListColumnsListProps> = ({
   onSettingsChange,
 }: TorrentListColumnsListProps) => {
   const tooltipRef = useRef<TooltipHandle>(null);
+  const extensions = useClientExtensions();
+  const arpAvailable = extensions?.autoRemovePlus != null;
 
   const [torrentListColumns, setTorrentListColumns] = useState([
     ...SettingStore.floodSettings.torrentListColumns.filter((column) => TorrentListColumns[column.id] != null).slice(),
@@ -52,7 +55,9 @@ const TorrentListColumnsList: FC<TorrentListColumnsListProps> = ({
   return (
     <SortableList
       className="sortable-list--torrent-details"
-      items={torrentListColumns.map(({id}) => id)}
+      items={torrentListColumns
+        .filter(({id, visible}) => id !== 'autoRemovePlusStatus' || arpAvailable || visible)
+        .map(({id}) => id)}
       lockedIDs={lockedIDs}
       getItemClassName={(id) => (hasPercentChild(id) ? 'sortable-list__item--stacked' : undefined)}
       onMouseDown={(): void => {
@@ -60,6 +65,9 @@ const TorrentListColumnsList: FC<TorrentListColumnsListProps> = ({
       }}
       onDrop={(items) => {
         const newItems = items.map((id) => ({id, visible: torrentListColumnVisiblity[id]}));
+        if (!arpAvailable) {
+          newItems.push(...torrentListColumns.filter(({id}) => id === 'autoRemovePlusStatus' && !items.includes(id)));
+        }
         onSettingsChange({torrentListColumns: newItems as FloodSettings['torrentListColumns']});
         setTorrentListColumns(newItems);
       }}

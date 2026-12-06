@@ -87,8 +87,34 @@ class ClientRequestManager {
         const lengthBuf = Buffer.alloc(4);
         lengthBuf.writeUInt32BE(length, 0);
 
-        this.requestQueue[requestId] = [resolve, reject];
-        rpc.write(Buffer.concat([protocolVerBuf, lengthBuf, payloadBuf]));
+        const optionalRPC =
+          request[0].startsWith('autoremoveplus.') ||
+          request[0].startsWith('label.') ||
+          request[0] === 'daemon.get_method_list';
+        const timer = setTimeout(
+          () => {
+            delete this.requestQueue[requestId];
+            reject(new Error(`Deluge RPC timed out: ${request[0]}`));
+          },
+          optionalRPC ? 10000 : 120000,
+        );
+        this.requestQueue[requestId] = [
+          (data) => {
+            clearTimeout(timer);
+            resolve(data);
+          },
+          (error) => {
+            clearTimeout(timer);
+            reject(error);
+          },
+        ];
+        rpc.write(Buffer.concat([protocolVerBuf, lengthBuf, payloadBuf]), (error) => {
+          if (error) {
+            const [, rejectRequest] = this.requestQueue[requestId] ?? [];
+            delete this.requestQueue[requestId];
+            rejectRequest?.(error);
+          }
+        });
       });
     });
   }
@@ -101,11 +127,10 @@ class ClientRequestManager {
         rejectRequest(new Error('Session is no longer active.'));
       });
 
-      this.requestId = 0;
+      // Do not reuse IDs while responses from an old connection may still be inflating.
       this.requestQueue = {};
 
-      let rpcBufferSize = 0;
-      let rpcBuffer: Buffer | null = null;
+      let rpcBuffer: Buffer = Buffer.alloc(0);
 
       const tlsSocket = tls.connect({
         host: this.connectionSettings.host,
@@ -125,32 +150,25 @@ class ClientRequestManager {
 
       tlsSocket.on('secureConnect', () => {
         tlsSocket.on('data', (chunk: Buffer) => {
-          if (rpcBuffer != null) {
-            rpcBuffer = Buffer.concat(
-              [rpcBuffer, chunk],
-              rpcBufferSize <= rpcBuffer.length + chunk.length ? rpcBufferSize : undefined,
-            );
-          } else {
-            if (chunk[0] !== DELUGE_RPC_PROTOCOL_VERSION) {
+          rpcBuffer = Buffer.concat([rpcBuffer, chunk]);
+          // TCP may split a header or deliver multiple complete RPC frames together.
+          while (rpcBuffer.length >= 5) {
+            if (rpcBuffer[0] !== DELUGE_RPC_PROTOCOL_VERSION) {
               handleError(new Error('Unexpected Deluge RPC version.'));
               return;
             }
-
-            rpcBufferSize = chunk.subarray(1, 5).readUInt32BE(0);
-            rpcBuffer = chunk.subarray(5);
-          }
-
-          if (rpcBuffer.length >= rpcBufferSize) {
-            const buf = rpcBuffer;
-            rpcBuffer = null;
-            rpcBufferSize = 0;
-            inflate(buf, (err, data) => {
+            const size = rpcBuffer.readUInt32BE(1);
+            if (rpcBuffer.length < size + 5) {
+              break;
+            }
+            const payload = rpcBuffer.subarray(5, size + 5);
+            rpcBuffer = rpcBuffer.subarray(size + 5);
+            inflate(payload, (err, data) => {
               if (err) {
                 handleError(err);
                 return;
               }
-
-              this.receive(data);
+              void this.receive(data).catch(handleError);
             });
           }
         });
@@ -246,6 +264,67 @@ class ClientRequestManager {
       [torrent_ids.map((id) => id.toLowerCase()), trackers as unknown as RencodableObject[]],
       {},
     ]);
+  }
+
+  /**
+   * Retrieve all configured native labels, including unused labels.
+   *
+   * @return List of native label names.
+   */
+  async labelGetLabels(): Promise<string[]> {
+    return this.methodCall(['label.get_labels', [], {}]) as Promise<string[]>;
+  }
+
+  /**
+   * Create a native Deluge label.
+   *
+   * @param label Label name.
+   * @return Promise that resolves when the label is created.
+   */
+  async labelAdd(label: string): Promise<void> {
+    await this.methodCall(['label.add', [label], {}]);
+  }
+
+  /**
+   * Assign or clear a native label on a torrent.
+   *
+   * @param hash Torrent hash.
+   * @param label Label name, or an empty string to clear it.
+   * @return Promise that resolves when the label is assigned.
+   */
+  async labelSetTorrent(hash: string, label: string): Promise<void> {
+    await this.methodCall(['label.set_torrent', [hash.toLowerCase(), label], {}]);
+  }
+
+  /**
+   * Retrieve the AutoRemovePlus configuration without modifying it.
+   *
+   * @return Raw plugin configuration.
+   */
+  async autoRemovePlusGetConfig(): Promise<Record<string, unknown>> {
+    return this.methodCall(['autoremoveplus.get_config', [], {}]) as Promise<Record<string, unknown>>;
+  }
+
+  /**
+   * Retrieve manual exemption flags for a batch of torrents.
+   *
+   * @param hashes Torrent hashes in request order.
+   * @return Exemption flags in the same order as the hashes.
+   */
+  async autoRemovePlusGetIgnore(hashes: string[]): Promise<boolean[]> {
+    return this.methodCall(['autoremoveplus.get_ignore', [hashes.map((hash) => hash.toLowerCase())], {}]) as Promise<
+      boolean[]
+    >;
+  }
+
+  /**
+   * Update the plugin's manual exemption flags.
+   *
+   * @param hashes Torrent hashes.
+   * @param ignored Manual exemption flag.
+   */
+  async autoRemovePlusSetIgnore(hashes: string[], ignored: boolean): Promise<void> {
+    await this.methodCall(['autoremoveplus.set_ignore', [hashes.map((hash) => hash.toLowerCase()), ignored], {}]);
   }
 
   async daemonInfo(): Promise<string> {

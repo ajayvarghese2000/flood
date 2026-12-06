@@ -151,6 +151,8 @@ const DefaultTorrentListCellContent: FC<TorrentListCellContentProps> = observer(
         return <RatioCell ratio={torrent[column]} />;
       case 'isPrivate':
         return <BooleanCell value={torrent[column]} />;
+      case 'autoRemovePlusStatus':
+        return <span>{torrent.autoRemovePlusStatus ?? '—'}</span>;
       case 'tags':
         return <TagsCell tags={torrent[column]} />;
       case 'trackerURIs':

@@ -4,6 +4,7 @@ import {observer} from 'mobx-react-lite';
 import {Checkmark} from '@client/ui/icons';
 import ConfigStore from '@client/stores/ConfigStore';
 import TorrentActions from '@client/actions/TorrentActions';
+import {setAutoRemovePlusIgnore} from '@client/actions/DelugeActions';
 import TorrentContextMenuActions from '@client/constants/TorrentContextMenuActions';
 import TorrentStore from '@client/stores/TorrentStore';
 import UIStore from '@client/stores/UIStore';
@@ -35,6 +36,33 @@ const InlineTorrentPropertyCheckbox: FC<{property: keyof TorrentProperties}> = o
 
 export const getContextMenuItems = (torrent: TorrentProperties): Array<ContextMenuItem> => {
   const changePriorityFuncRef = createRef<() => number>();
+
+  // A mixed selection is exempted as a group; only a fully manually exempt selection is unexempted.
+  const arpHashes = [...TorrentStore.selectedTorrents];
+  const shouldExempt = arpHashes.some(
+    (hash) => TorrentStore.torrents[hash]?.autoRemovePlusStatus !== 'Manually exempt',
+  );
+  const arpItems: ContextMenuItem[] =
+    torrent.autoRemovePlusCanSetIgnore === true && arpHashes.length > 0
+      ? [
+          {
+            type: 'action',
+            action: 'arpExempt',
+            label: shouldExempt ? TorrentContextMenuActions.arpExempt : TorrentContextMenuActions.arpUnexempt,
+            clickHandler: () => {
+              if (
+                !shouldExempt &&
+                !window.confirm('Remove manual exemption? Matching tracker or label rules will still apply.')
+              ) {
+                return;
+              }
+              void setAutoRemovePlusIgnore(arpHashes, shouldExempt).catch(() => {
+                window.alert('Could not update all AutoRemovePlus exemptions. Refresh status before retrying.');
+              });
+            },
+          },
+        ]
+      : [];
 
   return [
     {
@@ -96,6 +124,7 @@ export const getContextMenuItems = (torrent: TorrentProperties): Array<ContextMe
         UIStore.setActiveModal({id: 'set-taxonomy'});
       },
     },
+    ...arpItems,
     {
       type: 'action',
       action: 'move',

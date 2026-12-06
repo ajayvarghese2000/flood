@@ -181,17 +181,20 @@ const torrentsRoutes = async (fastify: FastifyInstance) => {
         return reply.status(403).send({code, message});
       }
 
-      const response = await authedContext.services.clientGatewayService.addTorrentsByURL({
-        urls: normalizedUrls,
-        cookies: cookies != null ? cookies : {},
-        destination: finalDestination,
-        tags: tags ?? [],
-        isBasePath: isBasePath ?? false,
-        isCompleted: isCompleted ?? false,
-        isSequential: isSequential ?? false,
-        isInitialSeeding: isInitialSeeding ?? false,
-        start: start ?? false,
-      });
+      const response = await authedContext.services.clientGatewayService.addTorrentsByURL(
+        {
+          urls: normalizedUrls,
+          cookies: cookies != null ? cookies : {},
+          destination: finalDestination,
+          tags: tags ?? [],
+          isBasePath: isBasePath ?? false,
+          isCompleted: isCompleted ?? false,
+          isSequential: isSequential ?? false,
+          isInitialSeeding: isInitialSeeding ?? false,
+          start: start ?? false,
+        },
+        request.headers['x-flood-create-deluge-label'] !== 'false',
+      );
 
       authedContext.services.torrentService.fetchTorrentList();
       if (response.length === 0) {
@@ -236,16 +239,19 @@ const torrentsRoutes = async (fastify: FastifyInstance) => {
         return reply.status(403).send({code, message});
       }
 
-      const response = await authedContext.services.clientGatewayService.addTorrentsByFile({
-        files,
-        destination: finalDestination,
-        tags: tags ?? [],
-        isBasePath: isBasePath ?? false,
-        isCompleted: isCompleted ?? false,
-        isSequential: isSequential ?? false,
-        isInitialSeeding: isInitialSeeding ?? false,
-        start: start ?? false,
-      });
+      const response = await authedContext.services.clientGatewayService.addTorrentsByFile(
+        {
+          files,
+          destination: finalDestination,
+          tags: tags ?? [],
+          isBasePath: isBasePath ?? false,
+          isCompleted: isCompleted ?? false,
+          isSequential: isSequential ?? false,
+          isInitialSeeding: isInitialSeeding ?? false,
+          start: start ?? false,
+        },
+        request.headers['x-flood-create-deluge-label'] !== 'false',
+      );
 
       authedContext.services.torrentService.fetchTorrentList();
       if (response.length === 0) {
@@ -303,18 +309,21 @@ const torrentsRoutes = async (fastify: FastifyInstance) => {
       });
 
       await authedContext.services.clientGatewayService
-        .addTorrentsByFile({
-          files: [torrent.toString('base64')],
-          destination: (await fs.promises.lstat(sanitizedPath)).isDirectory()
-            ? sanitizedPath
-            : path.dirname(sanitizedPath),
-          tags: tags ?? [],
-          isBasePath: true,
-          isCompleted: true,
-          isSequential: false,
-          isInitialSeeding: isInitialSeeding ?? false,
-          start: start ?? false,
-        })
+        .addTorrentsByFile(
+          {
+            files: [torrent.toString('base64')],
+            destination: (await fs.promises.lstat(sanitizedPath)).isDirectory()
+              ? sanitizedPath
+              : path.dirname(sanitizedPath),
+            tags: tags ?? [],
+            isBasePath: true,
+            isCompleted: true,
+            isSequential: false,
+            isInitialSeeding: isInitialSeeding ?? false,
+            start: start ?? false,
+          },
+          request.headers['x-flood-create-deluge-label'] !== 'false',
+        )
         .catch(() => {
           // do nothing.
         });
@@ -559,7 +568,10 @@ const torrentsRoutes = async (fastify: FastifyInstance) => {
     },
     async (request) => {
       const authedContext = getRequiredAuthContext(request);
-      await authedContext.services.clientGatewayService.setTorrentsTags(request.body);
+      await authedContext.services.clientGatewayService.setTorrentsTags(
+        request.body,
+        request.headers['x-flood-create-deluge-label'] !== 'false',
+      );
       authedContext.services.torrentService.fetchTorrentList();
     },
   );

@@ -48,6 +48,9 @@ export interface TorrentProperties {
   sizeBytes: number;
   selectedSizeBytes: number;
   status: Array<TorrentStatus>;
+  // Absent when AutoRemovePlus is unavailable for this torrent client.
+  autoRemovePlusStatus?: import('./AutoRemovePlus').AutoRemovePlusExemption;
+  autoRemovePlusCanSetIgnore?: boolean;
   tags: Array<string>;
   trackerURIs: Array<string>;
   upRate: number;

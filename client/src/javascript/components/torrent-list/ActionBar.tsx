@@ -11,6 +11,7 @@ import TorrentStore from '@client/stores/TorrentStore';
 import UIStore from '@client/stores/UIStore';
 
 import Action from './Action';
+import AutoRemovePlusAction from './AutoRemovePlusAction';
 import SortDropdown from './SortDropdown';
 
 const ActionBar: FC = observer(() => {
@@ -82,6 +83,7 @@ const ActionBar: FC = observer(() => {
             }
           />
         </div>
+        <AutoRemovePlusAction />
       </div>
     </nav>
   );

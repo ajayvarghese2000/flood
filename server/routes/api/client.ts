@@ -1,3 +1,4 @@
+import {clientExtensionsSchema} from '@shared/schema/api/clientExtensions';
 import {clientSettingsSchema, setClientSettingsSchema} from '@shared/schema/ClientSettings';
 import type {SetClientSettingsOptions} from '@shared/types/api/client';
 import type {ClientSettings} from '@shared/types/ClientSettings';
@@ -7,11 +8,67 @@ import {boolean, strictObject, z} from 'zod';
 
 import {getRequiredAuthContext} from '../../middleware/authenticate';
 import requireAdmin from '../../middleware/requireAdmin';
+import DelugeClientGatewayService from '../../services/Deluge/clientGatewayService';
 
 const SAFE_CLIENT_SETTINGS: Array<keyof ClientSettings> = ['throttleGlobalDownSpeed', 'throttleGlobalUpSpeed'];
 
 const clientRoutes = async (fastify: FastifyInstance) => {
   const typedFastify = fastify.withTypeProvider<ZodTypeProvider>();
+
+  // Return extension capabilities and status for the authenticated user's torrent client.
+  typedFastify.get(
+    '/extensions',
+    {
+      schema: {
+        summary: 'Get client extensions',
+        description: 'Get native label options and read-only AutoRemovePlus status, when available.',
+        tags: ['Client'],
+        security: [{User: []}],
+        querystring: z.object({
+          hashes: z.string().max(6500).optional(),
+          labelsOnly: z.enum(['true', 'false']).optional(),
+        }),
+        response: {200: clientExtensionsSchema},
+      },
+    },
+    async (request) => {
+      const {services} = getRequiredAuthContext(request);
+      const gateway = services.clientGatewayService;
+      if (!(gateway instanceof DelugeClientGatewayService)) {
+        return {singleLabel: false, labelPluginEnabled: false, labels: [], autoRemovePlus: null};
+      }
+      const hashes = (request.query.hashes ?? '').split(',').filter(Boolean).slice(0, 100);
+      return gateway.getClientExtensions(hashes, request.query.labelsOnly === 'true');
+    },
+  );
+
+  typedFastify.patch(
+    '/extensions/autoremoveplus/ignore',
+    {
+      schema: {
+        summary: 'Set manual AutoRemovePlus exemptions',
+        tags: ['Client'],
+        security: [{User: []}],
+        body: z.object({
+          hashes: z
+            .array(z.string().regex(/^[a-fA-F0-9]{40}$/))
+            .min(1)
+            .max(100),
+          ignored: z.boolean(),
+        }),
+        response: {200: z.void()},
+      },
+    },
+    async (request) => {
+      const {services} = getRequiredAuthContext(request);
+      const gateway = services.clientGatewayService;
+      if (!(gateway instanceof DelugeClientGatewayService)) {
+        throw new Error('AutoRemovePlus is only supported by Deluge.');
+      }
+      await gateway.setAutoRemovePlusIgnore(request.body.hashes, request.body.ignored);
+      void services.torrentService.fetchTorrentList();
+    },
+  );
 
   typedFastify.get(
     '/connection-test',

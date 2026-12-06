@@ -1,6 +1,7 @@
 import {homedir} from 'node:os';
 import path from 'node:path';
 
+import type {ClientExtensions} from '@shared/schema/api/clientExtensions';
 import type {
   AddTorrentByFileOptions,
   AddTorrentByURLOptions,
@@ -35,6 +36,13 @@ import {fetchUrls} from '../../util/fetchUtil';
 import BaseClientGatewayService, {type ClientGatewayService} from '../clientGatewayService';
 import ClientRequestManager from './clientRequestManager';
 import {DelugeCoreTorrentFilePriority} from './types/DelugeCoreMethods';
+import {
+  canSetAutoRemovePlusIgnore,
+  getCachedAutoRemovePlus,
+  invalidateAutoRemovePlus,
+} from './util/autoRemovePlusCache';
+import {getDelugeExtensions, setDelugeAutoRemovePlusIgnore} from './util/clientExtensions';
+import {applyDelugeLabel, getDelugeTags, labelAddedTorrents, prepareDelugeLabel} from './util/labels';
 import {getTorrentStatusFromStatuses} from './util/torrentPropertiesUtil';
 
 class DelugeClientGatewayService extends BaseClientGatewayService implements ClientGatewayService {
@@ -50,14 +58,33 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
     return new DelugeClientGatewayService(user, clientRequestManager);
   }
 
-  async addTorrentsByFile({
-    files,
-    destination,
-    isCompleted,
-    isInitialSeeding,
-    isSequential,
-    start,
-  }: Required<AddTorrentByFileOptions>): Promise<string[]> {
+  /**
+   * Retrieve the native label options and optional AutoRemovePlus status.
+   *
+   * @param hashes Selected torrent hashes.
+   * @param labelsOnly Skip optional removal plugin status.
+   * @return Client extension capabilities and status.
+   */
+  async getClientExtensions(hashes: string[], labelsOnly = false): Promise<ClientExtensions> {
+    return getDelugeExtensions(this.clientRequestManager, hashes, labelsOnly);
+  }
+
+  /**
+   * Change manual AutoRemovePlus exemptions and invalidate the status cache.
+   *
+   * @param hashes Selected torrent hashes.
+   * @param ignored Whether to manually exempt the torrents.
+   */
+  async setAutoRemovePlusIgnore(hashes: string[], ignored: boolean): Promise<void> {
+    await setDelugeAutoRemovePlusIgnore(this.clientRequestManager, hashes, ignored);
+    invalidateAutoRemovePlus(this.clientRequestManager);
+  }
+
+  async addTorrentsByFile(
+    {files, destination, tags, isCompleted, isInitialSeeding, isSequential, start}: Required<AddTorrentByFileOptions>,
+    allowCreateLabel = true,
+  ): Promise<string[]> {
+    const label = tags.length ? await prepareDelugeLabel(this.clientRequestManager, tags, allowCreateLabel) : undefined;
     const result = await Promise.all(
       files.map(async (file, index) =>
         this.clientRequestManager
@@ -71,6 +98,8 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
       ),
     );
 
+    await labelAddedTorrents(this.clientRequestManager, result, label);
+
     if (isCompleted) {
       // Deluge does not provide function to add completed torrents
       for (const hash of result) {
@@ -81,17 +110,20 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
     return result.map((hash) => hash.toUpperCase());
   }
 
-  async addTorrentsByURL({
-    urls: inputUrls,
-    cookies,
-    destination,
-    tags,
-    isBasePath,
-    isCompleted,
-    isInitialSeeding,
-    isSequential,
-    start,
-  }: Required<AddTorrentByURLOptions>): Promise<string[]> {
+  async addTorrentsByURL(
+    {
+      urls: inputUrls,
+      cookies,
+      destination,
+      tags,
+      isBasePath,
+      isCompleted,
+      isInitialSeeding,
+      isSequential,
+      start,
+    }: Required<AddTorrentByURLOptions>,
+    allowCreateLabel = true,
+  ): Promise<string[]> {
     const {files, urls} = await fetchUrls(inputUrls, cookies);
 
     if (!files[0] && !urls[0]) {
@@ -101,6 +133,9 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
     const result: string[] = [];
 
     if (urls[0]) {
+      const label = tags.length
+        ? await prepareDelugeLabel(this.clientRequestManager, tags, allowCreateLabel)
+        : undefined;
       result.push(
         ...(await Promise.all(
           urls.map((url) =>
@@ -115,20 +150,24 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
           ),
         )),
       );
+      await labelAddedTorrents(this.clientRequestManager, result, label);
     }
 
     if (files[0]) {
       result.push(
-        ...(await this.addTorrentsByFile({
-          files: files.map((file) => file.toString('base64')),
-          destination,
-          tags,
-          isBasePath,
-          isCompleted,
-          isInitialSeeding,
-          isSequential,
-          start,
-        })),
+        ...(await this.addTorrentsByFile(
+          {
+            files: files.map((file) => file.toString('base64')),
+            destination,
+            tags,
+            isBasePath,
+            isCompleted,
+            isInitialSeeding,
+            isSequential,
+            start,
+          },
+          allowCreateLabel,
+        )),
       );
     }
 
@@ -235,8 +274,19 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
       .then(this.processClientRequestSuccess, this.processClientRequestError);
   }
 
-  async setTorrentsTags(_options: SetTorrentsTagsOptions): Promise<void> {
-    return;
+  /**
+   * Assign the requested native label to the selected torrents.
+   *
+   * @param options Selected hashes and requested tags.
+   * @param allowCreateLabel Whether creation of a missing label is authorised.
+   * @return Promise that resolves when the assignments complete.
+   */
+  async setTorrentsTags({hashes, tags}: SetTorrentsTagsOptions, allowCreateLabel = true): Promise<void> {
+    const label = await prepareDelugeLabel(this.clientRequestManager, tags, allowCreateLabel);
+    if (label !== undefined) {
+      await applyDelugeLabel(this.clientRequestManager, hashes, label);
+      invalidateAutoRemovePlus(this.clientRequestManager);
+    }
   }
 
   async setTorrentsTrackers({hashes, trackers}: SetTorrentsTrackersOptions): Promise<void> {
@@ -298,6 +348,7 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
         'download_payload_rate',
         'eta',
         'finished_time',
+        'label',
         'message',
         'name',
         'num_peers',
@@ -316,10 +367,12 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
         'total_size',
         'total_seeds',
         'tracker_host',
+        'trackers',
         'upload_payload_rate',
       ])
       .then(this.processClientRequestSuccess, this.processClientRequestError)
       .then(async (torrentsStatus) => {
+        const arpStatuses = getCachedAutoRemovePlus(this.clientRequestManager, torrentsStatus);
         this.emit('PROCESS_TORRENT_LIST_START');
 
         const dateNowSeconds = Math.ceil(Date.now() / 1000);
@@ -359,7 +412,13 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
                 sizeBytes: status.total_size,
                 selectedSizeBytes: status.total_size,
                 status: getTorrentStatusFromStatuses(status),
-                tags: [],
+                ...(arpStatuses.has(hash)
+                  ? {
+                      autoRemovePlusStatus: arpStatuses.get(hash),
+                      autoRemovePlusCanSetIgnore: canSetAutoRemovePlusIgnore(this.clientRequestManager),
+                    }
+                  : {}),
+                tags: getDelugeTags(status.label),
                 trackerURIs: [status.tracker_host],
                 upRate: status.upload_payload_rate,
                 upTotal: status.total_payload_upload,

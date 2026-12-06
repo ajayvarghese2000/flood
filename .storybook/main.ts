@@ -13,6 +13,7 @@ const MOCKED_ACTION_MODULES = [
   'SettingActions',
   'AuthActions',
   'ClientActions',
+  'DelugeActions',
   'FeedActions',
 ] as const;
 
@@ -62,6 +63,7 @@ const config: StorybookConfig = {
           {find: '@client/actions/SettingActions', replacement: path.resolve(mockDir, 'SettingActions.ts')},
           {find: '@client/actions/AuthActions', replacement: path.resolve(mockDir, 'AuthActions.ts')},
           {find: '@client/actions/ClientActions', replacement: path.resolve(mockDir, 'ClientActions.ts')},
+          {find: '@client/actions/DelugeActions', replacement: path.resolve(mockDir, 'DelugeActions.ts')},
           {find: '@client/actions/FeedActions', replacement: path.resolve(mockDir, 'FeedActions.ts')},
           // General aliases
           {find: '@client/storybook-mocks', replacement: path.resolve(mockDir)},

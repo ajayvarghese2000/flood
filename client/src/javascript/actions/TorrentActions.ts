@@ -1,6 +1,7 @@
 import axios, {CancelToken} from 'axios';
 import download from 'js-file-download';
 
+import {confirmNewDelugeLabel} from '@client/actions/DelugeActions';
 import AlertStore from '@client/stores/AlertStore';
 import ConfigStore from '@client/stores/ConfigStore';
 import UIStore from '@client/stores/UIStore';
@@ -57,44 +58,72 @@ const emitFailedToAddTorrentAlert = (count: number) => {
 };
 
 const TorrentActions = {
-  addTorrentsByUrls: (options: AddTorrentByURLOptions): Promise<void> =>
-    axios.post<TorrentAddResponse>(`${baseURI}api/torrents/add-urls`, options).then(
-      ({data}) => {
-        if (data.length) {
-          emitTorrentAddedAlert(data.length);
-        } else {
-          emitRequestSentAlert(options.urls.length);
-        }
-      },
-      () => {
-        emitFailedToAddTorrentAlert(options.urls.length);
-      },
-    ),
+  addTorrentsByUrls: async (options: AddTorrentByURLOptions): Promise<void> => {
+    const allowCreate = await confirmNewDelugeLabel(options.tags);
+    if (allowCreate === null) {
+      return;
+    }
+    return axios
+      .post<TorrentAddResponse>(`${baseURI}api/torrents/add-urls`, options, {
+        headers: {'x-flood-create-deluge-label': String(allowCreate)},
+      })
+      .then(
+        ({data}) => {
+          if (data.length) {
+            emitTorrentAddedAlert(data.length);
+          } else {
+            emitRequestSentAlert(options.urls.length);
+          }
+        },
+        () => {
+          emitFailedToAddTorrentAlert(options.urls.length);
+        },
+      );
+  },
 
-  addTorrentsByFiles: (options: AddTorrentByFileOptions): Promise<void> =>
-    axios.post<TorrentAddResponse>(`${baseURI}api/torrents/add-files`, options).then(
-      ({data}) => {
-        if (data.length) {
-          emitTorrentAddedAlert(data.length);
-        } else {
-          emitRequestSentAlert(options.files.length);
-        }
-      },
-      () => {
-        emitFailedToAddTorrentAlert(options.files.length);
-      },
-    ),
+  addTorrentsByFiles: async (options: AddTorrentByFileOptions): Promise<void> => {
+    const allowCreate = await confirmNewDelugeLabel(options.tags);
+    if (allowCreate === null) {
+      return;
+    }
+    return axios
+      .post<TorrentAddResponse>(`${baseURI}api/torrents/add-files`, options, {
+        headers: {'x-flood-create-deluge-label': String(allowCreate)},
+      })
+      .then(
+        ({data}) => {
+          if (data.length) {
+            emitTorrentAddedAlert(data.length);
+          } else {
+            emitRequestSentAlert(options.files.length);
+          }
+        },
+        () => {
+          emitFailedToAddTorrentAlert(options.files.length);
+        },
+      );
+  },
 
-  createTorrent: (options: ICreateTorrentOptions): Promise<void> =>
-    axios.post<Blob>(`${baseURI}api/torrents/create`, options, {responseType: 'blob'}).then(
-      ({data}) => {
-        download(data, (options.name || `${Date.now()}`).concat('.torrent'));
-        emitTorrentAddedAlert(1);
-      },
-      () => {
-        emitFailedToAddTorrentAlert(1);
-      },
-    ),
+  createTorrent: async (options: ICreateTorrentOptions): Promise<void> => {
+    const allowCreate = await confirmNewDelugeLabel(options.tags);
+    if (allowCreate === null) {
+      return;
+    }
+    return axios
+      .post<Blob>(`${baseURI}api/torrents/create`, options, {
+        responseType: 'blob',
+        headers: {'x-flood-create-deluge-label': String(allowCreate)},
+      })
+      .then(
+        ({data}) => {
+          download(data, (options.name || `${Date.now()}`).concat('.torrent'));
+          emitTorrentAddedAlert(1);
+        },
+        () => {
+          emitFailedToAddTorrentAlert(1);
+        },
+      );
+  },
 
   deleteTorrents: (options: DeleteTorrentsOptions): Promise<void> =>
     axios.post(`${baseURI}api/torrents/delete`, options).then(
@@ -249,13 +278,20 @@ const TorrentActions = {
       },
     ),
 
-  setTags: (options: SetTorrentsTagsOptions): Promise<void> =>
-    axios.patch(`${baseURI}api/torrents/tags`, options).then(
-      () => UIStore.handleSetTaxonomySuccess(),
-      () => {
-        // do nothing.
-      },
-    ),
+  setTags: async (options: SetTorrentsTagsOptions): Promise<void> => {
+    const allowCreate = await confirmNewDelugeLabel(options.tags);
+    if (allowCreate === null) {
+      return;
+    }
+    return axios
+      .patch(`${baseURI}api/torrents/tags`, options, {headers: {'x-flood-create-deluge-label': String(allowCreate)}})
+      .then(
+        () => UIStore.handleSetTaxonomySuccess(),
+        () => {
+          window.alert('Could not assign tags. Check the label or reconnect and retry.');
+        },
+      );
+  },
 
   setTrackers: (options: SetTorrentsTrackersOptions): Promise<void> =>
     axios.patch(`${baseURI}api/torrents/trackers`, options).then(
