@@ -1,9 +1,11 @@
 import {FC, useRef, useState} from 'react';
+import {observer} from 'mobx-react-lite';
 import {useLingui} from '@lingui/react';
 
 import {css} from '@client/styled-system/css';
 import ConfigStore from '@client/stores/ConfigStore';
 import {Form, FormHandle, FormRow} from '@client/ui';
+import {parseTorrentTags} from '@client/util/confirmTorrentTags';
 import {saveAddTorrentsUserPreferences} from '@client/util/userPreferences';
 import SettingStore from '@client/stores/SettingStore';
 import TorrentActions from '@client/actions/TorrentActions';
@@ -27,12 +29,13 @@ type AddTorrentsByURLFormData = {
   tags: string;
 };
 
-const AddTorrentsByURL: FC = () => {
+const AddTorrentsByURL: FC = observer(() => {
   const formRef = useRef<FormHandle>(null);
   const textboxRef = useRef<HTMLInputElement>(null);
   const [isAddingTorrents, setIsAddingTorrents] = useState<boolean>(false);
 
   const {i18n} = useLingui();
+  const capabilities = SettingStore.clientCapabilities;
 
   return (
     <Form className="inverse" ref={formRef}>
@@ -41,7 +44,7 @@ const AddTorrentsByURL: FC = () => {
         label={
           <div>
             {i18n._('torrents.add.torrents.label')}
-            {typeof navigator.registerProtocolHandler === 'function' && (
+            {capabilities?.add.magnet && typeof navigator.registerProtocolHandler === 'function' && (
               <button
                 className={css({
                   float: 'right',
@@ -77,29 +80,31 @@ const AddTorrentsByURL: FC = () => {
         label={i18n._('torrents.add.cookies.label')}
         placeholder={i18n._('torrents.add.cookies.input.placeholder')}
       />
-      <FormRow>
-        <TagSelect
-          id="tags"
-          label={i18n._('torrents.add.tags')}
-          onTagSelected={(tags) => {
-            if (textboxRef.current != null) {
-              const suggestedPath = SettingStore.floodSettings.torrentDestinations?.[tags[0]];
-              if (typeof suggestedPath === 'string' && textboxRef.current != null) {
-                textboxRef.current.value = suggestedPath;
-                textboxRef.current.dispatchEvent(new Event('input', {bubbles: true}));
+      {capabilities?.tags && (
+        <FormRow>
+          <TagSelect
+            id="tags"
+            label={i18n._('torrents.add.tags')}
+            onTagSelected={(tags) => {
+              if (textboxRef.current != null) {
+                const suggestedPath = SettingStore.floodSettings.torrentDestinations?.[tags[0]];
+                if (typeof suggestedPath === 'string' && textboxRef.current != null) {
+                  textboxRef.current.value = suggestedPath;
+                  textboxRef.current.dispatchEvent(new Event('input', {bubbles: true}));
+                }
               }
-            }
-          }}
-        />
-      </FormRow>
+            }}
+          />
+        </FormRow>
+      )}
       <FilesystemBrowserTextbox
         id="destination"
         label={i18n._('torrents.add.destination.label')}
         ref={textboxRef}
         selectable="directories"
-        showBasePathToggle
+        showBasePathToggle={capabilities?.add.basePath}
         showCompletedToggle
-        showSequentialToggle
+        showSequentialToggle={capabilities?.sequential}
       />
       <AddTorrentsActions
         onAddTorrentsClick={() => {
@@ -127,7 +132,7 @@ const AddTorrentsByURL: FC = () => {
               }
             : undefined;
 
-          const tags = formData.tags != null ? formData.tags.split(',').filter((tag) => tag.length > 0) : undefined;
+          const tags = parseTorrentTags(formData.tags);
 
           TorrentActions.addTorrentsByUrls({
             urls: urls,
@@ -138,21 +143,25 @@ const AddTorrentsByURL: FC = () => {
             isSequential: formData.isSequential,
             start: formData.start,
             tags,
-          }).then(() => {
+          }).then((submitted) => {
+            if (submitted === false) {
+              setIsAddingTorrents(false);
+              return;
+            }
             UIStore.setActiveModal(null);
-          });
 
-          saveAddTorrentsUserPreferences({
-            start: formData.start,
-            destination: formData.destination,
-            tags,
-            tab: 'by-url',
+            saveAddTorrentsUserPreferences({
+              start: formData.start,
+              destination: formData.destination,
+              tags,
+              tab: 'by-url',
+            });
           });
         }}
         isAddingTorrents={isAddingTorrents}
       />
     </Form>
   );
-};
+});
 
 export default AddTorrentsByURL;

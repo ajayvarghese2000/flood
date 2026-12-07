@@ -4,12 +4,28 @@ import ConfigStore from '@client/stores/ConfigStore';
 import SettingStore from '@client/stores/SettingStore';
 import AlertStore from '@client/stores/AlertStore';
 
+import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import type {ClientSetting, ClientSettings} from '@shared/types/ClientSettings';
 import type {SetClientSettingsOptions} from '@shared/types/api/client';
 
 const {baseURI} = ConfigStore;
 
 const ClientActions = {
+  fetchCapabilities: async (): Promise<void> =>
+    axios.get<ClientCapabilities>(`${baseURI}api/client/capabilities`).then(
+      ({data}) => {
+        SettingStore.handleClientCapabilitiesFetchSuccess(data);
+      },
+      () => {
+        // do nothing.
+      },
+    ),
+
+  fetchNativeLabels: async (): Promise<string[]> => {
+    const {data} = await axios.get<string[]>(`\${baseURI}api/client/labels`, {timeout: 5000});
+    return data;
+  },
+
   fetchSettings: async (): Promise<void> =>
     axios.get<ClientSettings>(`${baseURI}api/client/settings`).then(
       ({data}) => {

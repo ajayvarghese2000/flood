@@ -15,8 +15,8 @@ import type {
 } from './types/DelugeCoreMethods';
 import type {RencodableArray, RencodableData, RencodableObject} from './util/rencode';
 import {decode, encode} from './util/rencode';
+import {DELUGE_RPC_PROTOCOL_VERSION, DelugeRpcFrameDecoder} from './util/rpcFrameDecoder';
 
-const DELUGE_RPC_PROTOCOL_VERSION = 0x01;
 const protocolVerBuf = Buffer.alloc(1);
 protocolVerBuf[0] = DELUGE_RPC_PROTOCOL_VERSION;
 
@@ -32,8 +32,10 @@ class ClientRequestManager {
   private requestQueue: Record<number, [(data: RencodableData) => void, (err: Error) => void]> = {};
   private rpc?: Promise<tls.TLSSocket>;
   private rpcWithAuth?: Promise<tls.TLSSocket>;
+  private activeSocket?: tls.TLSSocket;
+  private connectionError?: Error;
 
-  private async receive(data: Buffer): Promise<void> {
+  private receive(data: Buffer): void {
     const response = decode(data) as RencodableArray;
     switch (response[0]) {
       case DelugeRpcResponseType.RESPONSE: {
@@ -63,74 +65,63 @@ class ClientRequestManager {
     }
   }
 
+  private rejectPendingRequests(error: Error): void {
+    for (const [, reject] of Object.values(this.requestQueue)) {
+      reject(error);
+    }
+
+    this.requestQueue = {};
+  }
+
   private async methodCall(request: [string, RencodableArray, RencodableObject], auth = true): Promise<RencodableData> {
     const rpc = await (auth ? this.rpcWithAuth : this.rpc);
     if (rpc == undefined) {
-      throw new Error('RPC is not connected.');
+      throw new Error('RPC is not connected.', {cause: this.connectionError});
     }
 
     const requestId = this.requestId++;
 
     return await new Promise<RencodableData>((resolve, reject) => {
+      this.requestQueue[requestId] = [resolve, reject];
+
       deflate(encode([[requestId, ...request]]), (err, payloadBuf) => {
         if (err) {
+          delete this.requestQueue[requestId];
           reject(err);
           return;
         }
 
         const {length} = payloadBuf;
         if (length > 0xff_ff_ff_ff) {
+          delete this.requestQueue[requestId];
           reject(new Error('Payload is too large.'));
+          return;
+        }
+
+        if (this.activeSocket !== rpc) {
+          delete this.requestQueue[requestId];
+          reject(new Error('RPC is not connected.', {cause: this.connectionError}));
           return;
         }
 
         const lengthBuf = Buffer.alloc(4);
         lengthBuf.writeUInt32BE(length, 0);
 
-        const optionalRPC =
-          request[0].startsWith('autoremoveplus.') ||
-          request[0].startsWith('label.') ||
-          request[0] === 'daemon.get_method_list';
-        const timer = setTimeout(
-          () => {
-            delete this.requestQueue[requestId];
-            reject(new Error(`Deluge RPC timed out: ${request[0]}`));
-          },
-          optionalRPC ? 10000 : 120000,
-        );
-        this.requestQueue[requestId] = [
-          (data) => {
-            clearTimeout(timer);
-            resolve(data);
-          },
-          (error) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        ];
-        rpc.write(Buffer.concat([protocolVerBuf, lengthBuf, payloadBuf]), (error) => {
-          if (error) {
-            const [, rejectRequest] = this.requestQueue[requestId] ?? [];
-            delete this.requestQueue[requestId];
-            rejectRequest?.(error);
-          }
-        });
+        rpc.write(Buffer.concat([protocolVerBuf, lengthBuf, payloadBuf]));
       });
     });
   }
 
   private connect(): Promise<tls.TLSSocket> {
     return new Promise<tls.TLSSocket>((resolve, reject) => {
-      Object.keys(this.requestQueue).forEach((id) => {
-        const idAsNumber = Number(id);
-        const [, rejectRequest] = this.requestQueue[idAsNumber];
-        rejectRequest(new Error('Session is no longer active.'));
-      });
+      this.rejectPendingRequests(new Error('Session is no longer active.'));
+      this.requestId = 0;
 
-      // Do not reuse IDs while responses from an old connection may still be inflating.
-      this.requestQueue = {};
+      this.activeSocket?.destroy();
+      this.activeSocket = undefined;
+      this.connectionError = undefined;
 
-      let rpcBuffer: Buffer = Buffer.alloc(0);
+      const frameDecoder = new DelugeRpcFrameDecoder();
 
       const tlsSocket = tls.connect({
         host: this.connectionSettings.host,
@@ -138,37 +129,51 @@ class ClientRequestManager {
         timeout: 30,
         rejectUnauthorized: false,
       });
+      this.activeSocket = tlsSocket;
 
-      const handleError = (e: Error) => {
+      const handleError = (error: Error) => {
+        if (this.activeSocket !== tlsSocket) {
+          return;
+        }
+
+        this.activeSocket = undefined;
+        this.connectionError = error;
+        this.rpcWithAuth = this.rpc = undefined;
+        this.rejectPendingRequests(new Error('Connection failed', {cause: error}));
+
         tlsSocket.destroy();
-        this.rpcWithAuth = this.rpc = Promise.reject(new Error('Connection failed', {cause: e}));
-        reject(e);
+        reject(error);
       };
 
       tlsSocket.once('error', handleError);
-      tlsSocket.once('close', handleError);
+      tlsSocket.once('close', () => handleError(new Error('Deluge RPC connection closed.')));
 
       tlsSocket.on('secureConnect', () => {
         tlsSocket.on('data', (chunk: Buffer) => {
-          rpcBuffer = Buffer.concat([rpcBuffer, chunk]);
-          // TCP may split a header or deliver multiple complete RPC frames together.
-          while (rpcBuffer.length >= 5) {
-            if (rpcBuffer[0] !== DELUGE_RPC_PROTOCOL_VERSION) {
-              handleError(new Error('Unexpected Deluge RPC version.'));
-              return;
-            }
-            const size = rpcBuffer.readUInt32BE(1);
-            if (rpcBuffer.length < size + 5) {
-              break;
-            }
-            const payload = rpcBuffer.subarray(5, size + 5);
-            rpcBuffer = rpcBuffer.subarray(size + 5);
+          let payloads: Buffer[];
+          try {
+            payloads = frameDecoder.push(chunk);
+          } catch (e) {
+            handleError(e as Error);
+            return;
+          }
+
+          for (const payload of payloads) {
             inflate(payload, (err, data) => {
+              if (this.activeSocket !== tlsSocket) {
+                return;
+              }
+
               if (err) {
                 handleError(err);
                 return;
               }
-              void this.receive(data).catch(handleError);
+
+              try {
+                this.receive(data);
+              } catch (e) {
+                handleError(e as Error);
+              }
             });
           }
         });
@@ -202,6 +207,10 @@ class ClientRequestManager {
     keys: Array<T>,
   ): Promise<Pick<DelugeCorePreferences, T>> {
     return this.methodCall(['core.get_config_values', [keys], {}]) as Promise<Pick<DelugeCorePreferences, T>>;
+  }
+
+  async coreGetEnabledPlugins(): Promise<string[]> {
+    return this.methodCall(['core.get_enabled_plugins', [], {}]) as Promise<string[]>;
   }
 
   async coreGetListenPort(): Promise<string> {
@@ -294,37 +303,6 @@ class ClientRequestManager {
    */
   async labelSetTorrent(hash: string, label: string): Promise<void> {
     await this.methodCall(['label.set_torrent', [hash.toLowerCase(), label], {}]);
-  }
-
-  /**
-   * Retrieve the AutoRemovePlus configuration without modifying it.
-   *
-   * @return Raw plugin configuration.
-   */
-  async autoRemovePlusGetConfig(): Promise<Record<string, unknown>> {
-    return this.methodCall(['autoremoveplus.get_config', [], {}]) as Promise<Record<string, unknown>>;
-  }
-
-  /**
-   * Retrieve manual exemption flags for a batch of torrents.
-   *
-   * @param hashes Torrent hashes in request order.
-   * @return Exemption flags in the same order as the hashes.
-   */
-  async autoRemovePlusGetIgnore(hashes: string[]): Promise<boolean[]> {
-    return this.methodCall(['autoremoveplus.get_ignore', [hashes.map((hash) => hash.toLowerCase())], {}]) as Promise<
-      boolean[]
-    >;
-  }
-
-  /**
-   * Update the plugin's manual exemption flags.
-   *
-   * @param hashes Torrent hashes.
-   * @param ignored Manual exemption flag.
-   */
-  async autoRemovePlusSetIgnore(hashes: string[], ignored: boolean): Promise<void> {
-    await this.methodCall(['autoremoveplus.set_ignore', [hashes.map((hash) => hash.toLowerCase()), ignored], {}]);
   }
 
   async daemonInfo(): Promise<string> {

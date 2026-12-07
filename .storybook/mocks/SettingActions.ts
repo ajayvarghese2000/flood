@@ -4,14 +4,14 @@
  */
 
 import type {ClientSettings} from '@shared/types/ClientSettings';
-import type {FloodSettings} from '@shared/types/FloodSettings';
+import type {FloodSetting, FloodSettings} from '@shared/types/FloodSettings';
 
 import SettingStore from '../../client/src/javascript/stores/SettingStore';
 import mockStateStore from './MockStateStore';
 
 const SettingActions = {
   // Save Flood UI settings
-  saveSetting: async (settings: Partial<FloodSettings>) => {
+  saveSettings: async (settings: Partial<FloodSettings>) => {
     console.log('[MockSettingActions] Saving Flood settings:', settings);
 
     // Update MockStateStore
@@ -24,6 +24,9 @@ const SettingActions = {
 
     return Promise.resolve();
   },
+
+  saveSetting: <T extends FloodSetting>(property: T, data: FloodSettings[T]) =>
+    SettingActions.saveSettings({[property]: data}),
 
   // Fetch Flood UI settings
   fetchSettings: async () => {
@@ -47,6 +50,17 @@ const SettingActions = {
 
     // Update MobX store - this is for client settings
     SettingStore.saveClientSettings(settings);
+
+    return Promise.resolve();
+  },
+
+  // Fetch torrent client capabilities
+  fetchCapabilities: async () => {
+    console.log('[MockSettingActions] Fetching client capabilities');
+    const state = mockStateStore.getState();
+
+    // Update MobX store
+    SettingStore.handleClientCapabilitiesFetchSuccess(state.clientCapabilities);
 
     return Promise.resolve();
   },

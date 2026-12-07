@@ -2,6 +2,7 @@ import {makeAutoObservable} from 'mobx';
 
 import {defaultFloodSettings} from '@shared/schema/FloodSettings';
 
+import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import type {ClientSettings} from '@shared/types/ClientSettings';
 import type {FloodSettings} from '@shared/types/FloodSettings';
 
@@ -11,6 +12,7 @@ class SettingStore {
     floodSettingsFetched: false,
   };
 
+  clientCapabilities: ClientCapabilities | null = null;
   clientSettings: ClientSettings | null = null;
 
   // Default settings are overridden by settings stored in database.
@@ -32,6 +34,10 @@ class SettingStore {
     makeAutoObservable(this);
   }
 
+  handleClientCapabilitiesFetchSuccess(capabilities: ClientCapabilities) {
+    this.clientCapabilities = capabilities;
+  }
+
   handleClientSettingsFetchSuccess(settings: ClientSettings) {
     this.fetchStatus.clientSettingsFetched = true;
     this.clientSettings = settings;
@@ -40,8 +46,6 @@ class SettingStore {
   handleSettingsFetchSuccess(settings: Partial<FloodSettings>): void {
     this.fetchStatus.floodSettingsFetched = true;
     Object.assign(this.floodSettings, settings);
-    // Supply the new column width for settings saved before AutoRemovePlus support.
-    this.floodSettings.torrentListColumnWidths.autoRemovePlusStatus ??= 150;
   }
 
   saveFloodSettings(settings: Partial<FloodSettings>) {

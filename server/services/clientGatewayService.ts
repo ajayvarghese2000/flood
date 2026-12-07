@@ -5,6 +5,7 @@ import type {
   SetTorrentsTagsOptions,
 } from '@shared/schema/api/torrents';
 import type {UserInDatabase} from '@shared/schema/Auth';
+import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import type {SetClientSettingsOptions} from '@shared/types/api/client';
 import type {
   CheckTorrentsOptions,
@@ -37,6 +38,12 @@ type ClientGatewayServiceEvents = {
   PROCESS_TORRENT: (torrentProperties: TorrentProperties) => void;
 };
 
+export interface AddTorrentTagOptions {
+  allowCreateLabel?: boolean;
+  bestEffort?: boolean;
+  onTagError?: (error: unknown) => void;
+}
+
 export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceEvents> {
   errorCount: number;
   retryTimer?: NodeJS.Timeout | null;
@@ -47,7 +54,7 @@ export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceE
    * @param options - An object of options...
    * @return - Resolves with an array of hashes of added torrents or rejects with error.
    */
-  addTorrentsByFile(options: Required<AddTorrentByFileOptions>, allowCreateLabel?: boolean): Promise<string[]>;
+  addTorrentsByFile(options: Required<AddTorrentByFileOptions>, tagOptions?: AddTorrentTagOptions): Promise<string[]>;
 
   /**
    * Adds torrents by URL
@@ -55,7 +62,7 @@ export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceE
    * @param options - An object of options...
    * @return - Resolves with an array of hashes of added torrents or rejects with error.
    */
-  addTorrentsByURL(options: Required<AddTorrentByURLOptions>, allowCreateLabel?: boolean): Promise<string[]>;
+  addTorrentsByURL(options: Required<AddTorrentByURLOptions>, tagOptions?: AddTorrentTagOptions): Promise<string[]>;
 
   /**
    * Checks torrents
@@ -207,6 +214,13 @@ export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceE
   getClientSettings(): Promise<ClientSettings>;
 
   /**
+   * Gets the capabilities of the connected client instance
+   *
+   * @return - Resolves with ClientCapabilities or rejects with error.
+   */
+  getCapabilities(): Promise<ClientCapabilities>;
+
+  /**
    * Sets settings of the torrent client
    *
    * @param settings - Settings to be set.
@@ -277,6 +291,8 @@ abstract class BaseClientGatewayService extends BaseService<ClientGatewayService
 
     throw error;
   };
+
+  abstract getCapabilities(): Promise<ClientCapabilities>;
 
   abstract testGateway(): Promise<void>;
 }

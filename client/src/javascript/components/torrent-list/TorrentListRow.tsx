@@ -43,8 +43,7 @@ const displayContextMenu = (hash: string, event: KeyboardEvent | MouseEvent | To
         return true;
       }
 
-      const setting = torrentContextMenuActions.find((action) => action.id === item.action);
-      return setting?.visible ?? item.action === 'arpExempt';
+      return torrentContextMenuActions.some((action) => action.id === item.action && action.visible === true);
     }),
   });
 };

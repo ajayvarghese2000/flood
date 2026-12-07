@@ -1,47 +1,39 @@
 import classnames from 'classnames';
 import {FC, ReactElement, ReactNode, useEffect, useRef, useState} from 'react';
 import {sort} from 'fast-sort';
-import {Trans} from '@lingui/react';
+import {observer} from 'mobx-react-lite';
+import {Trans, useLingui} from '@lingui/react';
 import {useKeyPressEvent} from 'react-use';
 
 import {ContextMenu, FormElementAddon, FormRowItem, Portal, SelectItem, Textbox} from '@client/ui';
 import {Chevron} from '@client/ui/icons';
-import {useClientExtensions} from '@client/actions/DelugeActions';
+
+import ClientActions from '@client/actions/ClientActions';
+import AlertStore from '@client/stores/AlertStore';
 import SettingStore from '@client/stores/SettingStore';
 import TorrentFilterStore from '@client/stores/TorrentFilterStore';
 
 import type {TorrentProperties} from '@shared/types/Torrent';
+import {normalizeDelugeLabel} from '@shared/util/delugeLabel';
 
 interface TagSelectProps {
   id?: string;
   label?: ReactNode;
   defaultValue?: TorrentProperties['tags'];
   placeholder?: string;
+  readOnly?: boolean;
   onTagSelected?: (tags: TorrentProperties['tags']) => void;
 }
 
-const TagSelect: FC<TagSelectProps> = ({
-  defaultValue,
-  placeholder,
-  id = 'tags',
-  label,
-  onTagSelected,
-}: TagSelectProps) => {
+const TagSelect: FC<TagSelectProps> = ({defaultValue, placeholder, id = 'tags', label, onTagSelected, readOnly}) => {
+  const {i18n} = useLingui();
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [selectedTags, setSelectedTags] = useState<Array<string>>(defaultValue ?? []);
-  // Refresh native labels when the selector opens, including labels without torrents.
-  const extensions = useClientExtensions(isOpen, true);
-  const singleLabel = extensions?.singleLabel === true;
-  const canEdit = !singleLabel || extensions?.labelPluginEnabled === true;
+  const singleLabel = SettingStore.clientCapabilities?.tagLimit === 1;
+  const [selectedTags, setSelectedTags] = useState<string[]>(defaultValue ?? []);
+  const [nativeLabels, setNativeLabels] = useState<string[]>([]);
   const formRowRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const textboxRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (singleLabel) {
-      setSelectedTags((tags) => (tags.length > 1 ? tags.slice(0, 1) : tags));
-    }
-  }, [singleLabel]);
 
   const classes = classnames('select form__element', {
     'select--is-open': isOpen,
@@ -71,9 +63,33 @@ const TagSelect: FC<TagSelectProps> = ({
       textboxRef.current.value = selectedTags.join();
     }
     if (onTagSelected) {
-      onTagSelected(selectedTags);
+      onTagSelected(singleLabel && normalizeDelugeLabel(selectedTags) === null ? [] : selectedTags);
     }
-  }, [selectedTags, onTagSelected]);
+  }, [selectedTags, onTagSelected, singleLabel]);
+
+  useEffect(() => {
+    if (!isOpen || !singleLabel || readOnly) {
+      return;
+    }
+
+    let active = true;
+    ClientActions.fetchNativeLabels().then(
+      (labels) => {
+        if (active) {
+          setNativeLabels(labels);
+        }
+      },
+      () => {
+        if (active) {
+          AlertStore.add({id: 'torrents.deluge.label.unavailable', type: 'error'});
+          void ClientActions.fetchCapabilities();
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [isOpen, singleLabel, readOnly]);
 
   return (
     <FormRowItem ref={formRowRef}>
@@ -84,13 +100,11 @@ const TagSelect: FC<TagSelectProps> = ({
           addonPlacement="after"
           defaultValue={defaultValue}
           label={label}
-          readOnly={!canEdit}
+          readOnly={readOnly}
           onChange={() => {
-            if (textboxRef.current != null && canEdit) {
-              // Deluge supports one label; discard additional comma-separated input.
+            if (textboxRef.current != null) {
               if (singleLabel) {
-                const value = textboxRef.current.value.split(',')[0].trim();
-                textboxRef.current.value = value;
+                const value = textboxRef.current.value.toLowerCase();
                 setSelectedTags(value ? [value] : []);
                 return;
               }
@@ -110,19 +124,23 @@ const TagSelect: FC<TagSelectProps> = ({
               setSelectedTags(selectedTagsArray);
             }
           }}
-          placeholder={
-            singleLabel && !extensions?.labelPluginEnabled ? 'Enable the Label plugin in Deluge' : placeholder
-          }
+          placeholder={placeholder}
           ref={textboxRef}
         >
-          <FormElementAddon
-            onClick={() => {
-              setIsOpen(!isOpen);
-            }}
-            className="select__indicator"
-          >
-            <Chevron />
-          </FormElementAddon>
+          {!readOnly && (
+            <FormElementAddon
+              ariaLabel={i18n._('torrents.tags.choose')}
+              onClick={() => {
+                if (!isOpen && singleLabel) {
+                  setNativeLabels([]);
+                }
+                setIsOpen(!isOpen);
+              }}
+              className="select__indicator"
+            >
+              <Chevron />
+            </FormElementAddon>
+          )}
           <Portal>
             <ContextMenu
               isIn={isOpen}
@@ -135,7 +153,7 @@ const TagSelect: FC<TagSelectProps> = ({
               ref={menuRef}
               triggerRef={textboxRef}
             >
-              {singleLabel && canEdit && (
+              {singleLabel && (
                 <SelectItem
                   id="deluge:clear-label"
                   key="deluge-clear-label"
@@ -151,13 +169,11 @@ const TagSelect: FC<TagSelectProps> = ({
               {[
                 ...new Set([
                   ...(singleLabel ? [] : ['untagged']),
-                  ...sort(
-                    singleLabel ? (extensions?.labels ?? []) : Object.keys(TorrentFilterStore.taxonomy.tagCounts),
-                  ).asc(),
+                  ...sort(singleLabel ? nativeLabels : Object.keys(TorrentFilterStore.taxonomy.tagCounts)).asc(),
                   ...selectedTags,
                 ]),
               ].reduce((accumulator: Array<ReactElement>, tag) => {
-                if (tag === '' || !canEdit) {
+                if (tag === '') {
                   return accumulator;
                 }
 
@@ -192,4 +208,4 @@ const TagSelect: FC<TagSelectProps> = ({
   );
 };
 
-export default TagSelect;
+export default observer(TagSelect);
