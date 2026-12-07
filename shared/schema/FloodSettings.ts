@@ -83,13 +83,16 @@ const torrentListColumnsSchema = z.array(torrentListColumnItemSchema).default([
   {id: 'message', visible: false},
   {id: 'trackerURIs', visible: false},
   {id: 'tags', visible: true},
+  {id: 'autoRemovePlusStatus', visible: false},
 ]);
 
 const torrentListColumnWidthShape = Object.fromEntries(
   torrentListColumnKeys.map((key) => [key, z.number().int().nonnegative()]),
 ) as Record<TorrentListColumn, z.ZodNumber>;
 
-const torrentListColumnWidthsSchemaBase = z.object(torrentListColumnWidthShape).strict();
+const torrentListColumnWidthsSchemaBase = z
+  .object({...torrentListColumnWidthShape, autoRemovePlusStatus: z.number().int().nonnegative().default(150)})
+  .strict();
 
 const torrentListColumnWidthsSchema = torrentListColumnWidthsSchemaBase.default({
   name: 200,
@@ -114,6 +117,7 @@ const torrentListColumnWidthsSchema = torrentListColumnWidthsSchemaBase.default(
   message: 100,
   trackerURIs: 100,
   tags: 100,
+  autoRemovePlusStatus: 150,
 });
 
 const torrentContextMenuActionItemSchema = z
@@ -130,6 +134,7 @@ const torrentContextMenuActionsSchema = z.array(torrentContextMenuActionItemSche
   {id: 'checkHash', visible: true},
   {id: 'reannounce', visible: false},
   {id: 'setTaxonomy', visible: true},
+  {id: 'arpExempt', visible: true},
   {id: 'move', visible: true},
   {id: 'setTrackers', visible: false},
   {id: 'torrentDetails', visible: true},

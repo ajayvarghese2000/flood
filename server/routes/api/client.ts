@@ -1,3 +1,8 @@
+import {
+  autoRemovePlusHashSchema,
+  autoRemovePlusStatusSchema,
+  autoRemovePlusUpdateLimit,
+} from '@shared/schema/api/autoRemovePlus';
 import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import {clientCapabilitiesSchema} from '@shared/schema/ClientCapabilities';
 import {clientSettingsSchema, setClientSettingsSchema} from '@shared/schema/ClientSettings';
@@ -7,6 +12,7 @@ import type {FastifyInstance, FastifyReply, FastifyRequest} from 'fastify';
 import {ZodTypeProvider} from 'fastify-type-provider-zod';
 import {boolean, strictObject, z} from 'zod';
 
+import {NotFoundError} from '../../errors';
 import {getRequiredAuthContext} from '../../middleware/authenticate';
 import requireAdmin from '../../middleware/requireAdmin';
 import DelugeClientGatewayService from '../../services/Deluge/clientGatewayService';
@@ -76,6 +82,57 @@ const clientRoutes = async (fastify: FastifyInstance) => {
         throw new Error('The connected client does not expose native labels.');
       }
       return clientGatewayService.getNativeLabels();
+    },
+  );
+
+  typedFastify.get(
+    '/autoremoveplus',
+    {
+      schema: {
+        summary: 'Get AutoRemovePlus status',
+        tags: ['Client'],
+        security: [{User: []}],
+        querystring: z.object({
+          hashes: z
+            .string()
+            .max(41 * autoRemovePlusUpdateLimit)
+            .transform((value) => value.split(','))
+            .pipe(z.array(autoRemovePlusHashSchema).max(autoRemovePlusUpdateLimit))
+            .optional(),
+        }),
+        response: {200: autoRemovePlusStatusSchema.nullable()},
+      },
+    },
+    async (request) => {
+      const {clientGatewayService} = getRequiredAuthContext(request).services;
+      return (await clientGatewayService.getAutoRemovePlusStatus?.(request.query.hashes ?? [])) ?? null;
+    },
+  );
+
+  typedFastify.patch(
+    '/autoremoveplus/ignore',
+    {
+      schema: {
+        summary: 'Set manual AutoRemovePlus exemptions',
+        tags: ['Client'],
+        security: [{User: []}],
+        body: z.object({
+          hashes: z.array(autoRemovePlusHashSchema).min(1).max(autoRemovePlusUpdateLimit),
+          ignored: z.boolean(),
+        }),
+        response: {200: z.void()},
+      },
+    },
+    async (request) => {
+      const {clientGatewayService, torrentService} = getRequiredAuthContext(request).services;
+      if (!clientGatewayService.setAutoRemovePlusIgnore) {
+        throw new NotFoundError();
+      }
+      try {
+        await clientGatewayService.setAutoRemovePlusIgnore(request.body.hashes, request.body.ignored);
+      } finally {
+        void torrentService.fetchTorrentList();
+      }
     },
   );
 

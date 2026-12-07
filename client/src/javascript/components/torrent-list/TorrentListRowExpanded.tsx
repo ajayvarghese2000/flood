@@ -60,7 +60,7 @@ const TorrentListRowExpanded = observer(
       }: TorrentListRowExpandedProps,
       ref,
     ) => {
-      const columns = SettingStore.floodSettings.torrentListColumns;
+      const columns = SettingStore.supportedTorrentListColumns;
 
       const primarySection: Array<ReactElement> = [
         <TorrentListCell

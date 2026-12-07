@@ -17,6 +17,7 @@ import type {RencodableArray, RencodableData, RencodableObject} from './util/ren
 import {decode, encode} from './util/rencode';
 import {DELUGE_RPC_PROTOCOL_VERSION, DelugeRpcFrameDecoder} from './util/rpcFrameDecoder';
 
+const OPTIONAL_PLUGIN_TIMEOUT_MS = 5000;
 const protocolVerBuf = Buffer.alloc(1);
 protocolVerBuf[0] = DELUGE_RPC_PROTOCOL_VERSION;
 
@@ -73,7 +74,11 @@ class ClientRequestManager {
     this.requestQueue = {};
   }
 
-  private async methodCall(request: [string, RencodableArray, RencodableObject], auth = true): Promise<RencodableData> {
+  private async methodCall(
+    request: [string, RencodableArray, RencodableObject],
+    auth = true,
+    timeout?: number,
+  ): Promise<RencodableData> {
     const rpc = await (auth ? this.rpcWithAuth : this.rpc);
     if (rpc == undefined) {
       throw new Error('RPC is not connected.', {cause: this.connectionError});
@@ -82,25 +87,40 @@ class ClientRequestManager {
     const requestId = this.requestId++;
 
     return await new Promise<RencodableData>((resolve, reject) => {
-      this.requestQueue[requestId] = [resolve, reject];
+      const timer =
+        timeout == null
+          ? undefined
+          : setTimeout(() => {
+              delete this.requestQueue[requestId];
+              reject(new Error(`Deluge RPC timed out: ${request[0]}`));
+            }, timeout);
+      const fail = (error: Error) => {
+        clearTimeout(timer);
+        reject(error);
+      };
+      this.requestQueue[requestId] = [
+        (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+        fail,
+      ];
 
       deflate(encode([[requestId, ...request]]), (err, payloadBuf) => {
+        if (!this.requestQueue[requestId] || this.activeSocket !== rpc) {
+          return;
+        }
+
         if (err) {
           delete this.requestQueue[requestId];
-          reject(err);
+          fail(err);
           return;
         }
 
         const {length} = payloadBuf;
         if (length > 0xff_ff_ff_ff) {
           delete this.requestQueue[requestId];
-          reject(new Error('Payload is too large.'));
-          return;
-        }
-
-        if (this.activeSocket !== rpc) {
-          delete this.requestQueue[requestId];
-          reject(new Error('RPC is not connected.', {cause: this.connectionError}));
+          fail(new Error('Payload is too large.'));
           return;
         }
 
@@ -210,7 +230,7 @@ class ClientRequestManager {
   }
 
   async coreGetEnabledPlugins(): Promise<string[]> {
-    return this.methodCall(['core.get_enabled_plugins', [], {}]) as Promise<string[]>;
+    return this.methodCall(['core.get_enabled_plugins', [], {}], true, OPTIONAL_PLUGIN_TIMEOUT_MS) as Promise<string[]>;
   }
 
   async coreGetListenPort(): Promise<string> {
@@ -237,8 +257,9 @@ class ClientRequestManager {
     keys: Array<T>,
     filter_dict = {},
     diff = false,
+    timeout?: number,
   ): Promise<Record<string, Pick<DelugeCoreTorrentStatuses, T>>> {
-    return this.methodCall(['core.get_torrents_status', [filter_dict, keys, diff], {}]) as Promise<
+    return this.methodCall(['core.get_torrents_status', [filter_dict, keys, diff], {}], true, timeout) as Promise<
       Record<string, Pick<DelugeCoreTorrentStatuses, T>>
     >;
   }
@@ -305,12 +326,28 @@ class ClientRequestManager {
     await this.methodCall(['label.set_torrent', [hash.toLowerCase(), label], {}]);
   }
 
+  async autoRemovePlusGetConfig(): Promise<Record<string, unknown>> {
+    return this.methodCall(['autoremoveplus.get_config', [], {}], true, OPTIONAL_PLUGIN_TIMEOUT_MS) as Promise<
+      Record<string, unknown>
+    >;
+  }
+
+  async autoRemovePlusGetIgnore(hashes: string[]): Promise<boolean[]> {
+    return this.methodCall(['autoremoveplus.get_ignore', [hashes], {}], true, OPTIONAL_PLUGIN_TIMEOUT_MS) as Promise<
+      boolean[]
+    >;
+  }
+
+  async autoRemovePlusSetIgnore(hashes: string[], ignored: boolean): Promise<void> {
+    await this.methodCall(['autoremoveplus.set_ignore', [hashes, ignored], {}], true, OPTIONAL_PLUGIN_TIMEOUT_MS);
+  }
+
   async daemonInfo(): Promise<string> {
     return this.methodCall(['daemon.info', [], {}], false) as Promise<string>;
   }
 
   async daemonGetMethodList(): Promise<string[]> {
-    return this.methodCall(['daemon.get_method_list', [], {}]) as Promise<string[]>;
+    return this.methodCall(['daemon.get_method_list', [], {}], true, OPTIONAL_PLUGIN_TIMEOUT_MS) as Promise<string[]>;
   }
 
   async daemonLogin(): Promise<void> {

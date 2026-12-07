@@ -1,3 +1,4 @@
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
 import type {
   AddTorrentByFileOptions,
   AddTorrentByURLOptions,
@@ -219,6 +220,9 @@ export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceE
    * @return - Resolves with ClientCapabilities or rejects with error.
    */
   getCapabilities(): Promise<ClientCapabilities>;
+
+  getAutoRemovePlusStatus?(hashes: string[]): Promise<AutoRemovePlusStatus | null>;
+  setAutoRemovePlusIgnore?(hashes: string[], ignored: boolean): Promise<void>;
 
   /**
    * Sets settings of the torrent client

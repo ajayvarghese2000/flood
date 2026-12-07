@@ -21,7 +21,7 @@ class TorrentStore {
   }
 
   get sortedTorrents(): Array<TorrentProperties> {
-    return sortTorrents(Object.values(this.torrents), SettingStore.floodSettings.sortTorrents);
+    return sortTorrents(Object.values(this.torrents), SettingStore.torrentSort);
   }
 
   get filteredTorrents(): Array<TorrentProperties> {

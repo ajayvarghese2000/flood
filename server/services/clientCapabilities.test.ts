@@ -246,7 +246,8 @@ describe('Deluge native labels', () => {
       upRate: 4,
       upTotal: 200,
     });
-    expect(rpc.daemonGetMethodList).not.toHaveBeenCalled();
+    expect(rpc.labelGetLabels).not.toHaveBeenCalled();
+    expect(rpc.autoRemovePlusGetConfig).not.toHaveBeenCalled();
   });
 
   it.each([[['movies', 'tv']], [['tv shows']], [['bad/name']], [['tv\n']], [['']]])(
@@ -406,5 +407,86 @@ describe('Deluge native labels', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('Deluge AutoRemovePlus', () => {
+  const methods = ['autoremoveplus.get_config', 'autoremoveplus.get_ignore', 'autoremoveplus.set_ignore'];
+  const first = 'a'.repeat(40);
+  const second = 'b'.repeat(40);
+
+  it.each([
+    [[], false, false],
+    [['Label'], true, false],
+    [['AutoRemovePlus'], false, true],
+    [['AutoRemovePlus', 'Label'], true, true],
+  ] as const)('discovers enabled plugins independently (%j)', async (plugins, tags, arp) => {
+    const {gateway, rpc} = createDeluge([...methods, ...labelMethods]);
+    rpc.coreGetEnabledPlugins.mockResolvedValue([...plugins]);
+    const result = await gateway.getCapabilities();
+    expect(result.tags).toBe(tags);
+    expect(result.autoRemovePlus).toEqual(arp ? {manualExemption: true} : undefined);
+    expect(rpc.autoRemovePlusGetConfig).not.toHaveBeenCalled();
+    expect(rpc.autoRemovePlusGetIgnore).not.toHaveBeenCalled();
+  });
+
+  it('rechecks plugin state and differentiates read-only, disabled, stopped and unavailable', async () => {
+    const {gateway, rpc} = createDeluge(methods.slice(0, 1));
+    rpc.coreGetEnabledPlugins.mockResolvedValue(['AutoRemovePlus']);
+    rpc.autoRemovePlusGetConfig.mockResolvedValueOnce({enabled: false}).mockRejectedValueOnce(new Error('Offline'));
+    await expect(gateway.getCapabilities()).resolves.toMatchObject({autoRemovePlus: {manualExemption: false}});
+    await expect(gateway.getAutoRemovePlusStatus([])).resolves.toMatchObject({active: false});
+    await expect(gateway.getAutoRemovePlusStatus([])).resolves.toEqual({active: null, rules: null, torrents: []});
+    await expect(gateway.setAutoRemovePlusIgnore([first], true)).rejects.toThrow('Not found');
+    expect(rpc.autoRemovePlusSetIgnore).not.toHaveBeenCalled();
+
+    rpc.coreGetEnabledPlugins.mockResolvedValueOnce([]);
+    await expect(gateway.getAutoRemovePlusStatus([])).resolves.toBeNull();
+    rpc.daemonGetMethodList.mockResolvedValueOnce(methods.slice(1));
+    await expect(gateway.getCapabilities()).resolves.not.toHaveProperty('autoRemovePlus');
+  });
+
+  it('reads only visible selected torrents and covers missing ignore support', async () => {
+    const {gateway, rpc} = createDeluge(methods.slice(0, 1));
+    rpc.coreGetEnabledPlugins.mockResolvedValue(['AutoRemovePlus']);
+    rpc.autoRemovePlusGetConfig.mockResolvedValue({enabled: true, trackers: ['example.org'], labels: []});
+    vi.mocked(rpc.coreGetTorrentsStatus<'name' | 'label' | 'trackers'>).mockResolvedValue({
+      [first]: {name: 'Fixture', trackers: []},
+    });
+    const status = await gateway.getAutoRemovePlusStatus([first.toUpperCase(), second, first]);
+    expect(status?.torrents).toEqual([{hash: first, name: 'Fixture', ignored: null, exemption: 'Unknown'}]);
+    expect(rpc.autoRemovePlusGetIgnore).not.toHaveBeenCalled();
+  });
+
+  it('validates and deduplicates hashes and applies both exemption operations', async () => {
+    const {gateway, rpc} = createDeluge(methods);
+    rpc.coreGetEnabledPlugins.mockResolvedValue(['AutoRemovePlus']);
+    vi.mocked(rpc.coreGetTorrentsStatus<'name'>).mockResolvedValue({[first]: {name: 'Fixture'}});
+    await expect(gateway.setAutoRemovePlusIgnore([first, second], true)).rejects.toThrow('Not found');
+    await expect(gateway.setAutoRemovePlusIgnore(['invalid'], true)).rejects.toThrow();
+    await expect(gateway.setAutoRemovePlusIgnore([], true)).rejects.toThrow('Not found');
+    expect(rpc.autoRemovePlusSetIgnore).not.toHaveBeenCalled();
+
+    await gateway.setAutoRemovePlusIgnore([first, first.toUpperCase()], true);
+    await gateway.setAutoRemovePlusIgnore([first], false);
+    expect(rpc.autoRemovePlusSetIgnore.mock.calls).toEqual([
+      [[first], true],
+      [[first], false],
+    ]);
+    rpc.autoRemovePlusSetIgnore.mockRejectedValueOnce(new Error('Write failed'));
+    await expect(gateway.setAutoRemovePlusIgnore([first], true)).rejects.toThrow('Write failed');
+  });
+
+  it('keeps an optional discovery failure out of ordinary torrent operations', async () => {
+    const {gateway, rpc} = createDeluge(methods);
+    vi.mocked(rpc.coreGetTorrentsStatus<'name'>).mockResolvedValue({});
+    rpc.daemonGetMethodList.mockRejectedValue(new Error('Unavailable'));
+    rpc.coreResumeTorrents.mockResolvedValue(undefined);
+    rpc.corePauseTorrents.mockResolvedValue(undefined);
+    await expect(gateway.fetchTorrentList()).resolves.toMatchObject({torrents: {}});
+    expect(rpc.coreGetTorrentsStatus).toHaveBeenCalledOnce();
+    await expect(gateway.addTorrentsByFile({...addOptions, files: ['file']})).resolves.toEqual(['FILEHASH']);
+    await expect(gateway.startTorrents({hashes: [first]})).resolves.toBeUndefined();
+    await expect(gateway.stopTorrents({hashes: [first]})).resolves.toBeUndefined();
   });
 });

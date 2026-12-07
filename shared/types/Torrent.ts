@@ -1,4 +1,5 @@
 import type {TorrentStatus} from '../constants/torrentStatusMap';
+import type {AutoRemovePlusExemption} from './AutoRemovePlus';
 import type {TorrentContent} from './TorrentContent';
 import type {TorrentPeer} from './TorrentPeer';
 import type {TorrentTracker} from './TorrentTracker';
@@ -17,6 +18,8 @@ export enum TorrentPriority {
 }
 
 export interface TorrentProperties {
+  autoRemovePlusStatus?: AutoRemovePlusExemption;
+  autoRemovePlusCanSetIgnore?: boolean;
   bytesDone: number;
   comment: string;
   // Last time the torrent is active, -1 means currently active, 0 means data unavailable

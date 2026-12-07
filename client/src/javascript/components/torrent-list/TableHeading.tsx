@@ -77,7 +77,7 @@ const TableHeading = observer(
 
       return (
         <div className="table__row table__row--heading" role="row" ref={tableHeading}>
-          {SettingStore.floodSettings.torrentListColumns.reduce((accumulator: Array<ReactElement>, {id, visible}) => {
+          {SettingStore.supportedTorrentListColumns.reduce((accumulator: Array<ReactElement>, {id, visible}) => {
             if (!visible) {
               return accumulator;
             }
@@ -116,10 +116,10 @@ const TableHeading = observer(
               );
             }
 
-            const isSortActive = id === SettingStore.floodSettings.sortTorrents.property;
+            const isSortActive = id === SettingStore.torrentSort.property;
             const classes = classnames('table__cell table__heading', {
               'table__heading--is-sorted': isSortActive,
-              [`table__heading--direction--${SettingStore.floodSettings.sortTorrents.direction}`]: isSortActive,
+              [`table__heading--direction--${SettingStore.torrentSort.direction}`]: isSortActive,
             });
 
             accumulator.push(
@@ -133,11 +133,7 @@ const TableHeading = observer(
                 })}`}
                 role="columnheader"
                 aria-sort={
-                  isSortActive
-                    ? SettingStore.floodSettings.sortTorrents.direction === 'asc'
-                      ? 'ascending'
-                      : 'descending'
-                    : 'none'
+                  isSortActive ? (SettingStore.torrentSort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
                 }
                 type="button"
                 key={id}

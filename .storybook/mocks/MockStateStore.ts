@@ -3,6 +3,7 @@
  * This provides a single source of truth for all mock data
  */
 
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
 import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import type {ClientSettings} from '@shared/types/ClientSettings';
 import type {Feed, Item, Rule} from '@shared/types/Feed';
@@ -30,6 +31,7 @@ interface MockState {
   settings: FloodSettings;
   clientCapabilities: ClientCapabilities;
   nativeLabels: string[];
+  autoRemovePlusStatus?: AutoRemovePlusStatus | null;
   clientSettings: ClientSettings;
   speedLimits: {download: number; upload: number};
   notifications: Notification[];

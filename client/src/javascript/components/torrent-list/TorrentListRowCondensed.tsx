@@ -39,7 +39,7 @@ const TorrentListRowCondensed = observer(
       }: TorrentListRowCondensedProps,
       ref,
     ) => {
-      const torrentListColumns = SettingStore.floodSettings.torrentListColumns.reduce(
+      const torrentListColumns = SettingStore.supportedTorrentListColumns.reduce(
         (accumulator: Array<ReactElement>, {id, visible}) => {
           if (TorrentListColumns[id] == null) {
             return accumulator;

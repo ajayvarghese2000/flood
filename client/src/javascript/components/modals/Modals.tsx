@@ -1,3 +1,4 @@
+import {AutoRemovePlusStatusModal} from '@client/components/torrent-list/AutoRemovePlusAction';
 import classnames from 'classnames';
 import React, {FC, useLayoutEffect, useRef} from 'react';
 import {useTransitionMap} from 'react-transition-state';
@@ -24,6 +25,8 @@ const createModal = (id: Modal['id']): React.ReactNode => {
   switch (id) {
     case 'add-torrents':
       return <AddTorrentsModal />;
+    case 'autoremoveplus-status':
+      return <AutoRemovePlusStatusModal />;
     case 'confirm':
       return <ConfirmModal />;
     case 'feeds':

@@ -18,8 +18,21 @@ class SettingStore {
   // Default settings are overridden by settings stored in database.
   floodSettings: FloodSettings = {...defaultFloodSettings};
 
+  get supportedTorrentListColumns() {
+    return this.floodSettings.torrentListColumns.filter(
+      ({id}) => id !== 'autoRemovePlusStatus' || this.clientCapabilities?.autoRemovePlus != null,
+    );
+  }
+
+  get torrentSort() {
+    const {sortTorrents} = this.floodSettings;
+    return sortTorrents.property === 'autoRemovePlusStatus' && this.clientCapabilities?.autoRemovePlus == null
+      ? defaultFloodSettings.sortTorrents
+      : sortTorrents;
+  }
+
   get totalCellWidth() {
-    return this.floodSettings.torrentListColumns.reduce((accumulator, {id, visible}) => {
+    return this.supportedTorrentListColumns.reduce((accumulator, {id, visible}) => {
       const width = Number(this.floodSettings.torrentListColumnWidths[id]);
 
       if (!visible || Number.isNaN(width)) {

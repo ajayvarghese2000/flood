@@ -11,6 +11,7 @@ const TorrentListColumns = {
   seeds: 'torrents.properties.seeds',
   sizeBytes: 'torrents.properties.size',
   selectedSizeBytes: 'torrents.properties.selected.size',
+  autoRemovePlusStatus: 'arp.column.title',
   tags: 'torrents.properties.tags',
   upRate: 'torrents.properties.upload.speed',
   upTotal: 'torrents.properties.upload.total',

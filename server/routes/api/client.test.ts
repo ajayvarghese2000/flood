@@ -159,6 +159,57 @@ describe('native Deluge labels over the API', () => {
     expect(rpc.labelGetLabels).toHaveBeenCalledOnce();
   });
 
+  it('authenticates and validates AutoRemovePlus reads and writes', async () => {
+    const endpoint = '/api/client/autoremoveplus';
+    const hash = 'a'.repeat(40);
+    await request.get(endpoint).expect(401);
+    await request
+      .patch(endpoint + '/ignore')
+      .send({hashes: [hash], ignored: true})
+      .expect(401);
+    await request.get(endpoint).set('Cookie', [authToken]).query({hashes: 'bad'}).expect(400);
+    await request
+      .patch(endpoint + '/ignore')
+      .set('Cookie', [authToken])
+      .send({hashes: [], ignored: false})
+      .expect(400);
+    await request
+      .patch(endpoint + '/ignore')
+      .set('Cookie', [authToken])
+      .send({hashes: Array.from({length: 101}, () => hash), ignored: false})
+      .expect(400);
+    await request.get(endpoint).set('Cookie', [authToken]).expect(200, 'null');
+
+    rpc.daemonGetMethodList.mockResolvedValue([
+      'autoremoveplus.get_config',
+      'autoremoveplus.get_ignore',
+      'autoremoveplus.set_ignore',
+    ]);
+    rpc.coreGetEnabledPlugins.mockResolvedValue(['AutoRemovePlus']);
+    rpc.autoRemovePlusGetConfig.mockResolvedValue({enabled: false, trackers: [], labels: []});
+    rpc.autoRemovePlusGetIgnore.mockResolvedValue([true]);
+    vi.mocked(rpc.coreGetTorrentsStatus<'name' | 'label' | 'trackers'>).mockResolvedValue({
+      [hash]: {name: 'Fixture', trackers: []},
+    });
+    await request
+      .get(endpoint)
+      .set('Cookie', [authToken])
+      .query({hashes: hash.toUpperCase()})
+      .expect(200)
+      .expect(({body}) =>
+        expect(body).toMatchObject({
+          active: false,
+          torrents: [{hash, name: 'Fixture', ignored: true, exemption: 'Manually exempt'}],
+        }),
+      );
+    await request
+      .patch(endpoint + '/ignore')
+      .set('Cookie', [authToken])
+      .send({hashes: [hash, hash.toUpperCase()], ignored: false})
+      .expect(200);
+    expect(rpc.autoRemovePlusSetIgnore).toHaveBeenCalledWith([hash], false);
+  });
+
   it('requires authentication to retrieve native labels', async () => {
     await request.get('/api/client/labels').expect(401);
     expect(rpc.labelGetLabels).not.toHaveBeenCalled();

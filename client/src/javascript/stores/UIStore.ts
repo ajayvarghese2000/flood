@@ -1,3 +1,4 @@
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
 import {makeAutoObservable} from 'mobx';
 import React, {FC, MouseEvent} from 'react';
 
@@ -82,6 +83,11 @@ export type Modal =
       content: React.ReactNode;
       heading: React.ReactNode;
       actions: Array<ModalAction>;
+    }
+  | {
+      id: 'autoremoveplus-status';
+      status: AutoRemovePlusStatus | null | undefined;
+      selectedCount: number;
     }
   | {
       id: 'torrent-details';

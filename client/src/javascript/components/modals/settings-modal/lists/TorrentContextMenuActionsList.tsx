@@ -1,3 +1,4 @@
+import {observer} from 'mobx-react-lite';
 import {FC, useState} from 'react';
 
 import SettingStore from '@client/stores/SettingStore';
@@ -14,37 +15,40 @@ interface TorrentContextMenuActionsListProps {
   onSettingsChange: (changedSettings: Partial<FloodSettings>) => void;
 }
 
-const TorrentContextMenuActionsList: FC<TorrentContextMenuActionsListProps> = ({
-  onSettingsChange,
-}: TorrentContextMenuActionsListProps) => {
-  const [changedTorrentContextMenuActions, setChangedTorrentContextMenuActions] = useState<
-    FloodSettings['torrentContextMenuActions']
-  >(() =>
-    defaultFloodSettings.torrentContextMenuActions.map(({id, visible: defaultVisible}) => ({
-      id,
-      visible:
-        SettingStore.floodSettings.torrentContextMenuActions.find((setting) => setting.id === id)?.visible ??
-        defaultVisible,
-    })),
-  );
+const TorrentContextMenuActionsList: FC<TorrentContextMenuActionsListProps> = observer(
+  ({onSettingsChange}: TorrentContextMenuActionsListProps) => {
+    const [changedTorrentContextMenuActions, setChangedTorrentContextMenuActions] = useState<
+      FloodSettings['torrentContextMenuActions']
+    >(() =>
+      defaultFloodSettings.torrentContextMenuActions.map(({id, visible: defaultVisible}) => ({
+        id,
+        visible:
+          SettingStore.floodSettings.torrentContextMenuActions.find((setting) => setting.id === id)?.visible ??
+          defaultVisible,
+      })),
+    );
 
-  return (
-    <ToggleList
-      checkboxLabel="settings.ui.torrent.context.menu.items.show"
-      items={Object.keys(TorrentContextMenuActions).map((action) => ({
-        label: TorrentContextMenuActions[action as TorrentContextMenuAction],
-        isLocked: action === 'start' || action === 'stop' || action === 'setTaxonomy' || action === 'torrentDetails',
-        checked: changedTorrentContextMenuActions.some((setting) => setting.id === action && setting.visible),
-        onClick: (visible) => {
-          const nextSettings = changedTorrentContextMenuActions.map((setting) =>
-            setting.id === action ? {...setting, visible} : setting,
-          );
-          setChangedTorrentContextMenuActions(nextSettings);
-          onSettingsChange({torrentContextMenuActions: nextSettings});
-        },
-      }))}
-    />
-  );
-};
+    return (
+      <ToggleList
+        checkboxLabel="settings.ui.torrent.context.menu.items.show"
+        items={Object.keys(TorrentContextMenuActions)
+          .filter((id) => id !== 'arpExempt' || SettingStore.clientCapabilities?.autoRemovePlus?.manualExemption)
+          .map((action) => ({
+            label: TorrentContextMenuActions[action as TorrentContextMenuAction],
+            isLocked:
+              action === 'start' || action === 'stop' || action === 'setTaxonomy' || action === 'torrentDetails',
+            checked: changedTorrentContextMenuActions.some((setting) => setting.id === action && setting.visible),
+            onClick: (visible) => {
+              const nextSettings = changedTorrentContextMenuActions.map((setting) =>
+                setting.id === action ? {...setting, visible} : setting,
+              );
+              setChangedTorrentContextMenuActions(nextSettings);
+              onSettingsChange({torrentContextMenuActions: nextSettings});
+            },
+          }))}
+      />
+    );
+  },
+);
 
 export default TorrentContextMenuActionsList;

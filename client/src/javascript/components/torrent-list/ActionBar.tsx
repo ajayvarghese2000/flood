@@ -11,11 +11,13 @@ import TorrentStore from '@client/stores/TorrentStore';
 import UIStore from '@client/stores/UIStore';
 
 import Action from './Action';
+import AutoRemovePlusAction from './AutoRemovePlusAction';
 import SortDropdown from './SortDropdown';
 
 const ActionBar: FC = observer(() => {
   const {i18n} = useLingui();
-  const {sortTorrents: sortBy, torrentListViewSize} = SettingStore.floodSettings;
+  const {torrentSort: sortBy} = SettingStore;
+  const {torrentListViewSize} = SettingStore.floodSettings;
 
   const classes = classnames('action-bar', {
     'action-bar--is-condensed': torrentListViewSize === 'condensed',
@@ -82,6 +84,7 @@ const ActionBar: FC = observer(() => {
             }
           />
         </div>
+        <AutoRemovePlusAction />
       </div>
     </nav>
   );

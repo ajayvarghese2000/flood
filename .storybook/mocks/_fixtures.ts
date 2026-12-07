@@ -382,6 +382,7 @@ export const MOCK_FLOOD_SETTINGS: FloodSettings = {
     sizeBytes: 100,
     selectedSizeBytes: 100,
     tags: 120,
+    autoRemovePlusStatus: 150,
     dateActive: 100,
     dateAdded: 100,
     dateFinished: 100,

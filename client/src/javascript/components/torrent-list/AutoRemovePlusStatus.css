@@ -1,0 +1,265 @@
+/**
+ * @file AutoRemovePlusStatus.css
+ * @date 06/12/2026
+ * @brief Layout and appearance of the AutoRemovePlus status view.
+*/
+
+/* Flood uses the same dark modal surface in both UI themes. */
+.arp-status {
+  display: grid;
+  gap: 12px;
+  width: min(720px, 70vw);
+  max-width: 100%;
+  color: #e6edf5;
+  line-height: 1.5;
+}
+
+.arp-status h3,
+.arp-status h4,
+.arp-status p,
+.arp-status ul,
+.arp-status dl,
+.arp-status dd {
+  margin: 0;
+}
+
+.arp-status h3,
+.arp-status h4,
+.arp-status summary {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arp-status__overview,
+.arp-status__section {
+  border: 1px solid #536171;
+  border-radius: 6px;
+  background: rgb(14 23 34 / 16%);
+  min-width: 0;
+}
+
+.arp-status__overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.arp-status__selection,
+.arp-status__labels,
+.arp-status__details {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.arp-status summary {
+  cursor: pointer;
+  padding: 12px 14px;
+}
+
+.arp-status summary:focus-visible,
+.arp-status__trackers:focus-visible,
+.arp-status__search:focus-visible {
+  outline: 2px solid #68b8fb;
+  outline-offset: -2px;
+}
+
+.arp-status details[open] > summary {
+  border-bottom: 1px solid #536171;
+}
+
+.arp-status__muted {
+  color: #becbd9;
+  font-size: 12px;
+}
+
+/* ----------------------------------------------------------------------------- */
+/* Status Indicators */
+/* ----------------------------------------------------------------------------- */
+
+.arp-status__pill,
+.arp-status__count,
+.arp-status__chips li {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.arp-status__pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.arp-status__pill--good {
+  background: #214b3c;
+  color: #b2f4d0;
+}
+
+.arp-status__pill--warning {
+  background: #5c452b;
+  color: #ffdfac;
+}
+
+.arp-status__pill--neutral,
+.arp-status__count,
+.arp-status__chips li {
+  background: #49596b;
+  color: #e8eff8;
+}
+
+.arp-status__count {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ----------------------------------------------------------------------------- */
+/* Torrent Table */
+/* ----------------------------------------------------------------------------- */
+
+.arp-status__table-wrap {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.arp-status__table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.arp-status__table th {
+  position: sticky;
+  top: 0;
+  background: #3b495a;
+  font-weight: 600;
+}
+
+.arp-status__table td,
+.arp-status__table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid #536171;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.arp-status__table td:last-child,
+.arp-status__table th:last-child {
+  text-align: right;
+}
+
+/* ----------------------------------------------------------------------------- */
+/* Exemption Patterns */
+/* ----------------------------------------------------------------------------- */
+
+.arp-status__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+}
+
+.arp-status__chips li {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.arp-status__search {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #65758a;
+  border-radius: 4px;
+  background: #293544;
+  color: #e6edf5;
+  font: inherit;
+}
+
+.arp-status__search::placeholder {
+  color: #becbd9;
+}
+
+.arp-status__trackers {
+  max-height: 220px;
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+  border: 1px solid #536171;
+  border-radius: 4px;
+}
+
+.arp-status__trackers li {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.arp-status__trackers li + li {
+  border-top: 1px solid #536171;
+}
+
+/* ----------------------------------------------------------------------------- */
+/* Removal Rules */
+/* ----------------------------------------------------------------------------- */
+
+.arp-status__rules > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #536171;
+  overflow-wrap: anywhere;
+}
+
+.arp-status__rules dt {
+  color: #becbd9;
+}
+
+.arp-status__rules dd ul {
+  list-style: none;
+  padding: 0;
+}
+
+.arp-status__rule-group {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.arp-status__raw summary {
+  color: #becbd9;
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+.arp-status__raw pre {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+/* ----------------------------------------------------------------------------- */
+/* Responsive Layout */
+/* ----------------------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .arp-status {
+    width: 100%;
+  }
+
+  .arp-status__overview {
+    flex-wrap: wrap;
+  }
+
+  .arp-status__table td,
+  .arp-status__table th {
+    padding: 6px 4px;
+  }
+}

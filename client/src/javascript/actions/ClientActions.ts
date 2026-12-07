@@ -4,6 +4,8 @@ import ConfigStore from '@client/stores/ConfigStore';
 import SettingStore from '@client/stores/SettingStore';
 import AlertStore from '@client/stores/AlertStore';
 
+import {autoRemovePlusUpdateLimit} from '@shared/schema/api/autoRemovePlus';
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
 import type {ClientCapabilities} from '@shared/schema/ClientCapabilities';
 import type {ClientSetting, ClientSettings} from '@shared/types/ClientSettings';
 import type {SetClientSettingsOptions} from '@shared/types/api/client';
@@ -24,6 +26,22 @@ const ClientActions = {
   fetchNativeLabels: async (): Promise<string[]> => {
     const {data} = await axios.get<string[]>(`\${baseURI}api/client/labels`, {timeout: 5000});
     return data;
+  },
+
+  fetchAutoRemovePlusStatus: async (hashes: string[]): Promise<AutoRemovePlusStatus | null> => {
+    const {data} = await axios.get<AutoRemovePlusStatus | null>(`${baseURI}api/client/autoremoveplus`, {
+      params: {hashes: hashes.length ? hashes.slice(0, autoRemovePlusUpdateLimit).join(',') : undefined},
+    });
+    return data;
+  },
+
+  setAutoRemovePlusIgnore: async (hashes: string[], ignored: boolean): Promise<void> => {
+    for (let offset = 0; offset < hashes.length; offset += autoRemovePlusUpdateLimit) {
+      await axios.patch(`${baseURI}api/client/autoremoveplus/ignore`, {
+        hashes: hashes.slice(offset, offset + autoRemovePlusUpdateLimit),
+        ignored,
+      });
+    }
   },
 
   fetchSettings: async (): Promise<void> =>

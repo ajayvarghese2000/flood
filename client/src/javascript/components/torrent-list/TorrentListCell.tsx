@@ -1,3 +1,4 @@
+import {exemptionMessage} from './autoRemovePlusRuleFormat';
 import classnames from 'classnames';
 import {computed} from 'mobx';
 import {FC, JSX} from 'react';
@@ -151,6 +152,12 @@ const DefaultTorrentListCellContent: FC<TorrentListCellContentProps> = observer(
         return <RatioCell ratio={torrent[column]} />;
       case 'isPrivate':
         return <BooleanCell value={torrent[column]} />;
+      case 'autoRemovePlusStatus':
+        return (
+          <span>
+            <Trans id={exemptionMessage[torrent.autoRemovePlusStatus ?? 'Unknown']} />
+          </span>
+        );
       case 'tags':
         return <TagsCell tags={torrent[column]} />;
       case 'trackerURIs':

@@ -1,6 +1,8 @@
 import {homedir} from 'node:os';
 import path from 'node:path';
 
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
+import {autoRemovePlusHashSchema, autoRemovePlusUpdateLimit} from '@shared/schema/api/autoRemovePlus';
 import type {
   AddTorrentByFileOptions,
   AddTorrentByURLOptions,
@@ -32,17 +34,21 @@ import type {TorrentTracker} from '@shared/types/TorrentTracker';
 import type {TransferSummary} from '@shared/types/TransferData';
 import {normalizeDelugeLabel} from '@shared/util/delugeLabel';
 
+import {NotFoundError} from '../../errors';
 import {fetchUrls} from '../../util/fetchUtil';
 import BaseClientGatewayService, {type AddTorrentTagOptions, type ClientGatewayService} from '../clientGatewayService';
 import {delugeCapabilities} from './capabilities';
 import ClientRequestManager from './clientRequestManager';
 import {DelugeCoreTorrentFilePriority} from './types/DelugeCoreMethods';
+import {readAutoRemovePlus} from './util/autoRemovePlus';
+import AutoRemovePlusCache from './util/autoRemovePlusCache';
 import {getTorrentStatusFromStatuses, processTorrentTracker} from './util/torrentPropertiesUtil';
 
 const labelMethods = ['label.get_labels', 'label.add', 'label.set_torrent'];
 
 class DelugeClientGatewayService extends BaseClientGatewayService implements ClientGatewayService {
   private clientRequestManager: ClientRequestManager;
+  private readonly autoRemovePlusCache = new AutoRemovePlusCache();
 
   constructor(user: UserInDatabase, clientRequestManager: ClientRequestManager) {
     super(user);
@@ -123,6 +129,7 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
     for (const hash of hashes.filter(Boolean)) {
       try {
         await this.clientRequestManager.labelSetTorrent(hash, label);
+        this.autoRemovePlusCache.invalidate();
       } catch (error) {
         if (options.onTagError) {
           options.onTagError(error);
@@ -325,7 +332,12 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
       throw new Error('Deluge does not support tags.');
     }
 
-    await Promise.all(hashes.map((hash) => this.clientRequestManager.labelSetTorrent(hash, label)));
+    await Promise.all(
+      hashes.map(async (hash) => {
+        await this.clientRequestManager.labelSetTorrent(hash, label);
+        this.autoRemovePlusCache.invalidate();
+      }),
+    );
   }
 
   async setTorrentsTrackers({hashes, trackers}: SetTorrentsTrackersOptions): Promise<void> {
@@ -411,6 +423,7 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
       ])
       .then(this.processClientRequestSuccess, this.processClientRequestError)
       .then(async (torrentsStatus) => {
+        const exemptions = this.autoRemovePlusCache.get(() => this.refreshAutoRemovePlus());
         this.emit('PROCESS_TORRENT_LIST_START');
 
         const dateNowSeconds = Math.ceil(Date.now() / 1000);
@@ -420,6 +433,7 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
           ...(await Promise.all(
             Object.keys(torrentsStatus).map(async (hash) => {
               const status = torrentsStatus[hash];
+              const exemption = exemptions.statuses.get(hash.toLowerCase());
 
               const torrentProperties: TorrentProperties = {
                 bytesDone: status.total_done,
@@ -450,6 +464,8 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
                 sizeBytes: status.total_size,
                 selectedSizeBytes: status.total_size,
                 status: getTorrentStatusFromStatuses(status),
+                ...(exemption != null && {autoRemovePlusStatus: exemption}),
+                ...(exemptions.canWrite && {autoRemovePlusCanSetIgnore: true}),
                 tags: status.label ? [status.label] : [],
                 trackerURIs: [status.tracker_host],
                 upRate: status.upload_payload_rate,
@@ -548,15 +564,85 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
       }));
   }
 
-  async getCapabilities(): Promise<ClientCapabilities> {
-    const methods = await this.clientRequestManager.daemonGetMethodList().catch((): string[] => []);
-    if (!labelMethods.every((method) => methods.includes(method))) {
-      return delugeCapabilities;
+  private async discoverPlugins(): Promise<{methods: string[]; plugins: string[]}> {
+    const methods = await this.clientRequestManager.daemonGetMethodList();
+    if (!labelMethods.every((method) => methods.includes(method)) && !methods.includes('autoremoveplus.get_config')) {
+      return {methods, plugins: []};
     }
 
     // Deluge can keep plugin methods registered after the plugin is disabled.
-    const plugins = await this.clientRequestManager.coreGetEnabledPlugins().catch((): string[] => []);
-    return {...delugeCapabilities, tags: plugins.includes('Label')};
+    return {methods, plugins: await this.clientRequestManager.coreGetEnabledPlugins()};
+  }
+
+  async getCapabilities(): Promise<ClientCapabilities> {
+    const {methods, plugins} = await this.discoverPlugins().catch((): {methods: string[]; plugins: string[]} => ({
+      methods: [],
+      plugins: [],
+    }));
+    const tags = plugins.includes('Label') && labelMethods.every((method) => methods.includes(method));
+    const autoRemovePlus = plugins.includes('AutoRemovePlus') && methods.includes('autoremoveplus.get_config');
+    return {
+      ...delugeCapabilities,
+      tags,
+      ...(autoRemovePlus && {autoRemovePlus: {manualExemption: methods.includes('autoremoveplus.set_ignore')}}),
+    };
+  }
+
+  private async readAutoRemovePlus(hashes?: string[]) {
+    const {methods, plugins} = await this.discoverPlugins();
+    if (!plugins.includes('AutoRemovePlus') || !methods.includes('autoremoveplus.get_config')) {
+      return {status: null, canWrite: false};
+    }
+
+    // Tracker URLs are needed for rule matching, but never in the normal torrent poll.
+    const visible =
+      hashes?.length === 0
+        ? {}
+        : await this.clientRequestManager.coreGetTorrentsStatus(['name', 'label', 'trackers'], {}, false, 5000);
+    const torrents = Object.fromEntries(
+      Object.entries(visible)
+        .map(([hash, torrent]) => [hash.toLowerCase(), torrent] as const)
+        .filter(([hash]) => hashes == null || hashes.includes(hash)),
+    );
+    const status = await readAutoRemovePlus(this.clientRequestManager, methods, torrents, plugins.includes('Label'));
+    return {status, canWrite: methods.includes('autoremoveplus.set_ignore')};
+  }
+
+  private async refreshAutoRemovePlus() {
+    const {status, canWrite} = await this.readAutoRemovePlus();
+    return {
+      statuses: new Map(status?.torrents.map(({hash, exemption}) => [hash, exemption] as const)),
+      canWrite,
+    };
+  }
+
+  async getAutoRemovePlusStatus(hashes: string[]): Promise<AutoRemovePlusStatus | null> {
+    const {status} = await this.readAutoRemovePlus([...new Set(hashes.map((hash) => hash.toLowerCase()))]);
+    return status;
+  }
+
+  async setAutoRemovePlusIgnore(hashes: string[], ignored: boolean): Promise<void> {
+    const ids = [...new Set(hashes.map((hash) => autoRemovePlusHashSchema.parse(hash).toLowerCase()))];
+    if (
+      !ids.length ||
+      ids.length > autoRemovePlusUpdateLimit ||
+      !(await this.getCapabilities()).autoRemovePlus?.manualExemption
+    ) {
+      throw new NotFoundError();
+    }
+
+    const visible = await this.clientRequestManager.coreGetTorrentsStatus(['name'], {}, false, 5000);
+    const visibleHashes = new Set(Object.keys(visible).map((hash) => hash.toLowerCase()));
+    if (!ids.every((hash) => visibleHashes.has(hash))) {
+      throw new NotFoundError();
+    }
+
+    try {
+      await this.clientRequestManager.autoRemovePlusSetIgnore(ids, ignored);
+    } finally {
+      // The daemon may have applied the update even if its reply was lost.
+      this.autoRemovePlusCache.invalidate();
+    }
   }
 
   async setClientSettings(settings: SetClientSettingsOptions): Promise<void> {

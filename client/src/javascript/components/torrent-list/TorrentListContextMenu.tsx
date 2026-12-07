@@ -1,7 +1,10 @@
+import {i18n} from '@lingui/core';
 import {createRef, FC, RefObject} from 'react';
 import {observer} from 'mobx-react-lite';
 
 import {Checkmark} from '@client/ui/icons';
+import ClientActions from '@client/actions/ClientActions';
+import AlertStore from '@client/stores/AlertStore';
 import ConfigStore from '@client/stores/ConfigStore';
 import SettingStore from '@client/stores/SettingStore';
 import TorrentActions from '@client/actions/TorrentActions';
@@ -117,6 +120,13 @@ export const getContextMenuItems = (torrent: TorrentProperties): Array<ContextMe
     },
   ];
 
+  const hashes = [...TorrentStore.selectedTorrents];
+  const canExempt =
+    capabilities?.autoRemovePlus?.manualExemption &&
+    hashes.length > 0 &&
+    hashes.every((hash) => TorrentStore.torrents[hash]?.autoRemovePlusCanSetIgnore);
+  const shouldExempt = hashes.some((hash) => TorrentStore.torrents[hash]?.autoRemovePlusStatus !== 'Manually exempt');
+
   return [
     {
       type: 'action',
@@ -169,6 +179,24 @@ export const getContextMenuItems = (torrent: TorrentProperties): Array<ContextMe
     {
       type: 'separator',
     },
+    ...gate(canExempt, [
+      {
+        type: 'action',
+        action: 'arpExempt',
+        label: shouldExempt ? 'arp.exemption.add' : 'arp.exemption.remove',
+        clickHandler: async () => {
+          if (!shouldExempt && !window.confirm(i18n._('arp.exemption.confirm'))) {
+            return;
+          }
+          try {
+            await ClientActions.setAutoRemovePlusIgnore(hashes, shouldExempt);
+          } catch {
+            AlertStore.add({id: 'arp.exemption.failed', type: 'error'});
+            void ClientActions.fetchCapabilities();
+          }
+        },
+      },
+    ]),
     ...gate(capabilities?.tags, [
       {
         type: 'action',

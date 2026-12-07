@@ -5,6 +5,8 @@
  */
 
 import SettingStore from '@client/stores/SettingStore';
+import TorrentStore from '@client/stores/TorrentStore';
+import type {AutoRemovePlusStatus} from '@shared/schema/api/autoRemovePlus';
 import type {ClientConnectionSettings} from '@shared/schema/ClientConnectionSettings';
 import type {ClientSettings} from '@shared/types/ClientSettings';
 
@@ -21,6 +23,22 @@ const ClientActions = {
   },
 
   fetchNativeLabels: async (): Promise<string[]> => mockStateStore.getState().nativeLabels,
+
+  fetchAutoRemovePlusStatus: async (hashes: string[]): Promise<AutoRemovePlusStatus | null> => {
+    const status = mockStateStore.getState().autoRemovePlusStatus;
+    return status ? {...status, torrents: status.torrents.filter(({hash}) => hashes.includes(hash))} : null;
+  },
+
+  setAutoRemovePlusIgnore: async (hashes: string[], ignored: boolean): Promise<void> => {
+    const {torrents} = mockStateStore.getState();
+    for (const hash of hashes) {
+      mockStateStore.setTorrent(hash, {
+        ...torrents[hash],
+        autoRemovePlusStatus: ignored ? 'Manually exempt' : 'Not exempt',
+      });
+    }
+    TorrentStore.handleTorrentListFullUpdate(mockStateStore.getState().torrents);
+  },
 
   fetchSettings: async () => {
     console.log('[MockClientActions] Fetching client settings');
