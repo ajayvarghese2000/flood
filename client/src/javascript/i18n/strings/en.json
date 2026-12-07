@@ -408,7 +408,7 @@
   "unit.speed": "{baseUnit}/s",
   "unit.time.day": "d",
   "unit.time.hour": "hr",
-  "unit.time.infinity": "âˆž",
+  "unit.time.infinity": "∞",
   "unit.time.minute": "m",
   "unit.time.second": "s",
   "unit.time.week": "wk",
